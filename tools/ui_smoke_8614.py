@@ -87,6 +87,27 @@ def check(name, cond, detail=''):
     print(('PASS  ' if cond else 'FAIL  '), '|', name, '|', detail)
 
 
+def visible_buttons(ui):
+    v = ui.js("(function(){return Array.from(document.querySelectorAll('.tb-tools .btn'))"
+              ".filter(function(b){return b.offsetParent}).map(function(b){return b.id||b.className}).sort()})()")
+    return v if isinstance(v, list) else None
+
+
+def check_toolbar(name, ui, before, added_ok=(), missing_ok=()):
+    """操作前后工具栏可见按钮集合必须只剩声明的 delta；失败时打印少了/多了哪些 id。"""
+    after = visible_buttons(ui)
+    if before is None or after is None:
+        check(name, False, 'visibleButtons 取值失败 before=%r after=%r' % (before, after))
+        return after or before
+    missing = sorted(set(before) - set(after))
+    added = sorted(set(after) - set(before))
+    ok = missing == sorted(missing_ok) and added == sorted(added_ok)
+    detail = '' if ok else 'missing=%s added=%s（预期 added=%s missing=%s）' % (
+        missing, added, sorted(added_ok), sorted(missing_ok))
+    check(name, ok, detail)
+    return after
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=9221)
@@ -110,11 +131,53 @@ def main():
     # 1) 打开表
     ui.js('openSheet(%d)' % tid)
     time.sleep(3)
+    # 规范化起点：如果表本来就带筛选，先清掉，保证工具行快照从「无筛选」开始
+    if ui.js("(function(){var b=document.getElementById('btn-reset');return !!(b&&b.offsetParent)})()") is True:
+        ui.js("document.getElementById('btn-reset').click()")
+        time.sleep(2.5)
     check('打开表后有行', ui.js("document.querySelectorAll('#tbody tr').length") > 0,
           '行数=%s' % ui.js("document.querySelectorAll('#tbody tr').length"))
     check('＋行按钮显示', ui.js("(function(){var b=document.getElementById('btn-add-row');return !!(b&&b.offsetParent)})()") is True)
     check('筛选按钮显示', ui.js("(function(){var b=document.getElementById('btn-filter');return !!(b&&b.offsetParent)})()") is True)
     check('建立副本按钮显示', ui.js("(function(){var b=document.getElementById('btn-replica');return !!(b&&b.offsetParent)})()") is True)
+    tb = ui.js("""(function(){
+      var w=document.querySelector('.tb-tools'); if(!w) return null;
+      var ks=Array.from(w.children).filter(function(e){return e.offsetParent});
+      var cs=ks.map(function(e){return e.offsetTop+e.offsetHeight/2});
+      return {h:w.offsetHeight, cmin:Math.min.apply(null,cs), cmax:Math.max.apply(null,cs),
+              over:w.scrollWidth-w.clientWidth};
+    })()""")
+    check('工具栏单行且不溢出',
+          isinstance(tb, dict) and tb.get('h', 999) <= 40 and tb.get('cmax', 0) - tb.get('cmin', 0) <= 1
+          and tb.get('over', 999) <= 1, str(tb))
+    base_btns = visible_buttons(ui)
+    check('工具栏按钮快照非空', bool(base_btns), 'buttons=%s' % (base_btns,))
+
+    # 延迟 /api/meta：刷新期间 META 未就绪（curTable 取不到表）时，applyRoleUI 不能把＋行藏掉
+    meta_delay = ui.js("""(async function(){
+      var origApi=api, origMeta=META, release=null;
+      try {
+        api=function(path){
+          if(path.indexOf('/api/meta')===0){ return new Promise(function(res){ release=function(){ origApi(path).then(res,res); }; }); }
+          return origApi.apply(null, arguments);
+        };
+        var p=refreshMeta(state.tid);
+        await new Promise(function(r){ setTimeout(r, 300); });
+        var b=document.getElementById('btn-add-row');
+        var during=!!(b&&b.offsetParent);
+        META={tables:[]}; applyRoleUI(); META=origMeta; applyRoleUI();
+        var nullMeta=!!(b&&b.offsetParent);
+        if(release) release();
+        await p.catch(function(){});
+        return 'during='+during+' nullMeta='+nullMeta;
+      } finally {
+        api=origApi; META=origMeta; applyRoleUI();
+        try { if(release) release(); } catch(e){}
+      }
+    })()""")
+    md = (meta_delay or '').lower() if isinstance(meta_delay, str) else ''
+    check('延迟 /api/meta 期间＋行不被隐藏',
+          'during=true' in md and 'nullmeta=true' in md, str(meta_delay))
 
     # 2) 用高级筛选设一个条件（选第一列 + 包含 一个必然存在不了的值 → 结果应 0 行，便于判定）
     ui.js("document.getElementById('btn-filter').click()")
@@ -127,6 +190,7 @@ def main():
     time.sleep(3.5)
 
     check('筛选后 ＋行仍在', ui.js("(function(){var b=document.getElementById('btn-add-row');return !!(b&&b.offsetParent)})()") is True)
+    check_toolbar('筛选后工具栏集合不变', ui, base_btns, added_ok=['btn-reset'])
     meta2 = get_meta(op)
     sf = [t for t in meta2['tables'] if t['id'] == tid][0].get('shared_filter')
     check('筛选已写进服务端（共享）', bool(sf and sf.get('filters')), 'shared_filter=%s' % (json.dumps(sf, ensure_ascii=False)[:80] if sf else None))
@@ -136,6 +200,7 @@ def main():
     check('硬刷新后仍是筛选状态', ui.js("(function(){return !!(state.filters&&state.filters.conds&&state.filters.conds.length)})()") is True,
           'filters=%s' % str(ui.js("JSON.stringify(state.filters)"))[:60])
     check('硬刷新后 ＋行仍在', ui.js("(function(){var b=document.getElementById('btn-add-row');return !!(b&&b.offsetParent)})()") is True)
+    check_toolbar('硬刷新后工具栏集合不变', ui, base_btns, added_ok=['btn-reset'])
 
     # 4) 切页签再回来
     if other:
@@ -145,6 +210,7 @@ def main():
         time.sleep(2.5)
         check('切走再切回仍是筛选状态', ui.js("(function(){return !!(state.filters&&state.filters.conds&&state.filters.conds.length)})()") is True)
         check('切回来 ＋行仍在', ui.js("(function(){var b=document.getElementById('btn-add-row');return !!(b&&b.offsetParent)})()") is True)
+        check_toolbar('切回来工具栏集合不变', ui, base_btns, added_ok=['btn-reset'])
 
     # 5) 清除筛选
     ui.js("document.getElementById('btn-filter').click()")
@@ -155,6 +221,7 @@ def main():
     sf3 = [t for t in meta3['tables'] if t['id'] == tid][0].get('shared_filter')
     check('清除后服务端归零', not sf3, 'shared_filter=%s' % sf3)
     check('清除后 ＋行仍在', ui.js("(function(){var b=document.getElementById('btn-add-row');return !!(b&&b.offsetParent)})()") is True)
+    check_toolbar('清除后工具栏集合不变', ui, base_btns)
 
     ui.close()
     fails = [r for r in RESULTS if not r[0]]
