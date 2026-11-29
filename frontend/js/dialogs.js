@@ -9,7 +9,9 @@ function modal(title, bodyHtml, footHtml, onMount) {
     + '<div class="box-foot">'+footHtml+'</div></div></div>';
   enhanceSelects(root);
   $('box-x').onclick = closeModal;
-  $('mask').onclick = function(e){ if(e.target===$('mask')) closeModal(); };
+  // 只在「按下的起点就在遮罩上」时才关：在输入框里按住选字、拖到外面松开会补出一个
+  // target=遮罩的 click，以前会把弹窗误关；改成 mousedown 起点判断后不会再误关。
+  $('mask').addEventListener('mousedown', function(e){ if(e.target===$('mask')) closeModal(); });
   if (onMount) onMount(root);
   enhanceSelects(root);
 }
@@ -146,7 +148,8 @@ function appConfirm(title, messageHtml, okText, danger) {
     document.addEventListener('keydown', onKey);
     $('cf-cancel').onclick = function () { done(false); };
     $('cf-ok').onclick = function () { done(true); };
-    $('cf-mask').onclick = function (e) { if (e.target === $('cf-mask')) done(false); };
+    // 同 modal()：只有按下的起点在遮罩上才关，避免框内按住拖到外面松开时误关
+    $('cf-mask').addEventListener('mousedown', function (e) { if (e.target === $('cf-mask')) done(false); });
   });
 }
 
