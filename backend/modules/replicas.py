@@ -112,11 +112,18 @@ def create_replica(tid: int, req: ReplicaReq):
     project = (req.project or clicked.get('project') or src.get('project') or '').strip()
     if project != (src.get('project') or ''):
         raise HTTPException(400, '只支持在同一项目内建立副本')
-    name = (req.name or '').strip() or ((clicked.get('name') or '未命名') + ' 副本')
-    _check_len(name, 160, '副本名')
-    if q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0",
-         (project, name), one=True):
-        raise HTTPException(409, '表「%s」已存在，换个名字' % name)
+    wanted = (req.name or '').strip() or ((clicked.get('name') or '未命名') + ' 副本')
+    _check_len(wanted, 160, '副本名')
+    # 同一项目内表名必须唯一：重名时自动加「副本」/「副本2」后缀，别让建立失败
+    name = wanted
+    n = 1
+    while q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0",
+            (project, name), one=True):
+        n += 1
+        if n > 50:
+            raise HTTPException(409, '副本名已被占用，换一个名字')
+        suffix = ' 副本' if n == 2 else ' 副本%d' % (n - 1)
+        name = wanted[:max(0, 160 - len(suffix))] + suffix
     stale = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=1",
               (project, name), one=True)
     if stale:
@@ -190,9 +197,9 @@ def create_replica(tid: int, req: ReplicaReq):
     if granted or inherited:
         clear_perm_cache()
     audit(tid, None, 'replica_create', {'replica_tid': new_id, 'name': name})
-    audit(new_id, None, 'replica_create', {'master_tid': tid, 'master_name': src.get('name') or ''})
+    audit(new_id, None, 'replica_create', {'master_tid': master_tid, 'master_name': src.get('name') or ''})
     clear_perm_cache()
-    return {'ok': True, 'id': new_id, 'sync_id': sid, 'job': job,
+    return {'ok': True, 'id': new_id, 'name': name, 'sync_id': sid, 'job': job,
             'granted': granted, 'inherited': inherited, 'views_copied': view_copied}
 
 

@@ -487,7 +487,8 @@ function openCreateReplica() {
     + '· <b>权限直接沿用这张表</b>：现在谁能看这张表，谁就能看副本，不用另外设置；<br>'
     + '· 副本里新加的行不会同步回本表（只有原有的行双向同步）。</div>'
     + '<label style="display:block;margin:16px 0 6px;color:var(--text-2)">副本名称</label>'
-    + '<input id="rep-name" maxlength="160" value="' + esc(def) + '" style="width:100%">',
+    + '<input id="rep-name" maxlength="160" value="' + esc(def) + '" style="width:100%">'
+    + '<div class="hint" style="margin-top:6px">同一项目内表名不能重复；重名会自动加「副本」后缀。</div>',
     '<button class="btn" id="rep-cancel">取消</button><button class="btn btn-primary" id="rep-ok">建立</button>',
     function () {
       $('rep-cancel').onclick = closeModal;
@@ -500,7 +501,7 @@ function openCreateReplica() {
           closeModal();
           await refreshMeta();
           if (d && d.id) openSheet(d.id); else openProject(t.project);
-          toast('已建立副本：' + nm + '（权限与主表一致）');
+          toast('已建立副本：' + ((d && d.name) || nm) + '（权限与主表一致）');
         } catch (e) {
           $('rep-ok').disabled = false;
           toast('建立失败：' + e.message);
