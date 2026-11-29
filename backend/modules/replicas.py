@@ -139,7 +139,14 @@ def create_replica(tid: int, req: ReplicaReq):
     kb_sync.invalidate_configs()
     job = kb_sync.start_full(sid)
 
-    # 建副本时直接授权给指定的人（“一张表开多个副本、各给不同的人用”就是这个用）
+    # 先沿用主表已有的表级授权：谁能看主表，谁就能看副本（用户口径：之前谁能看，之后还能看就行）
+    inherited = 0
+    for g in q("SELECT user_id, role FROM kb_perm WHERE scope_type='table' AND scope_key=%s",
+               (str(tid),)):
+        ex("INSERT INTO kb_perm(user_id,scope_type,scope_key,role) VALUES(%s,'table',%s,%s) "
+           "ON DUPLICATE KEY UPDATE role=VALUES(role)", (int(g['user_id']), str(new_id), g['role']))
+        inherited += 1
+    # 再叠加“额外授权给指定的人”（可选）
     granted = 0
     role = 'viewer' if str(req.grant_role or '').lower() == 'viewer' else 'editor'
     for raw in (req.grant_users or [])[:50]:
@@ -153,12 +160,13 @@ def create_replica(tid: int, req: ReplicaReq):
         ex("INSERT INTO kb_perm(user_id,scope_type,scope_key,role) VALUES(%s,'table',%s,%s) "
            "ON DUPLICATE KEY UPDATE role=VALUES(role)", (uid, str(new_id), role))
         granted += 1
-    if granted:
+    if granted or inherited:
         clear_perm_cache()
     audit(tid, None, 'replica_create', {'replica_tid': new_id, 'name': name})
     audit(new_id, None, 'replica_create', {'master_tid': tid, 'master_name': src.get('name') or ''})
     clear_perm_cache()
-    return {'ok': True, 'id': new_id, 'sync_id': sid, 'job': job, 'granted': granted}
+    return {'ok': True, 'id': new_id, 'sync_id': sid, 'job': job,
+            'granted': granted, 'inherited': inherited}
 
 
 @router.get("/api/tables/{tid}/replica")
