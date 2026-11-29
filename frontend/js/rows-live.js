@@ -138,7 +138,7 @@ function drawGridWindow(force) {
   var start = 0, end = total;
   if (total > 120 && wrap) {
     var visible = Math.max(1, Math.ceil(wrap.clientHeight / rowH));
-    var buffer = 10;
+    var buffer = state.size > 0 ? 10 : 24;   // 全部行模式加大可视缓冲：快速滚动不露白
     var first = Math.max(0, Math.floor(wrap.scrollTop / rowH));
     start = Math.max(0, first - buffer);
     end = Math.min(total, start + visible + buffer * 2);
@@ -272,12 +272,19 @@ function renderRows(d) {
         : '<div>还没有数据</div>';
     }
   }
-  var btns = ''; var pp = pagerPages(state.page, pages);
-  btns += '<button class="pg-btn" data-p="' + (state.page - 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '>‹</button>';
-  pp.forEach(function (x) { btns += x === '...' ? '<span>…</span>' : '<button class="pg-btn' + (x === state.page ? ' on' : '') + '" data-p="' + x + '">' + x + '</button>'; });
-  btns += '<button class="pg-btn" data-p="' + (state.page + 1) + '"' + (state.page >= pages ? ' disabled' : '') + '>›</button>';
-  $('pg-btns').innerHTML = btns;
-  $('pg-btns').querySelectorAll('.pg-btn').forEach(function (b) { b.onclick = function () { if (!b.disabled) { state.page = +b.getAttribute('data-p'); loadRows(); } }; });
+  var pgBtns = $('pg-btns');
+  if (state.size > 0) {
+    var btns = ''; var pp = pagerPages(state.page, pages);
+    btns += '<button class="pg-btn" data-p="' + (state.page - 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '>‹</button>';
+    pp.forEach(function (x) { btns += x === '...' ? '<span>…</span>' : '<button class="pg-btn' + (x === state.page ? ' on' : '') + '" data-p="' + x + '">' + x + '</button>'; });
+    btns += '<button class="pg-btn" data-p="' + (state.page + 1) + '"' + (state.page >= pages ? ' disabled' : '') + '>›</button>';
+    pgBtns.innerHTML = btns;
+    pgBtns.style.display = 'flex';
+    pgBtns.querySelectorAll('.pg-btn').forEach(function (b) { b.onclick = function () { if (!b.disabled) { state.page = +b.getAttribute('data-p'); loadRows(); } }; });
+  } else {
+    pgBtns.innerHTML = '';            // 全部行模式没有翻页：连隐藏节点也不留
+    pgBtns.style.display = 'none';
+  }
   var pgT = $('pg-total');
   if (pgT) {
     var allN = (curTable() || {}).count;
@@ -323,7 +330,7 @@ function softRefreshRows() {
   if (document.querySelector('#modal-root .box') || document.querySelector('#row-panel.on')) return;
   if (!document.getElementById('table-view').classList.contains('on')) return;   // 不在表格页（分析页等）
   var now = Date.now();
-  if (now - SOFT_REF_AT < 4000) return;      // 频繁切窗不反复打请求
+  if (now - SOFT_REF_AT < (state.size > 0 ? 4000 : 10000)) return;   // 全部行模式全量重取更贵，拉长到 10s
   SOFT_REF_AT = now;
   if (LIVE.tid === state.tid) liveRefresh(); else loadRows();   // 能只补变化的行就不整页重绘
 }
@@ -536,6 +543,7 @@ function liveConnect() {
 /* 空闲时只预取当前分组里最近的 2~4 个 Sheet；17 张全预取会平白多传 1.6MB、拖慢首屏 */
 function prefetchRows() {
   if (!state.tid || !document.getElementById('table-view').classList.contains('on')) return;
+  if (!state.size) return;   // 全部行模式不预取别的表：一次预取会把 2~4 张全表都拉下来
   var grp = curGroup();
   var maxN = state.size >= 200 ? 2 : 4;
   var todo = ((grp && grp.sheets) || []).filter(function (t) { return t.id !== state.tid; }).slice(0, maxN);

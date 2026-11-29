@@ -2,7 +2,7 @@
    加载顺序见 index.html 底部；全部是全局函数，跨文件可直接调用。 */
 /* ============ 状态（通用：任意表，不写死业务） ============ */
 var META = null, GROUPS = [];
-var state = { tid:null, kw:'', page:1, size:(+localStorage.getItem('kb_pgsize')||50), sort:'', dir:1, filters:{} };
+var state = { tid:null, kw:'', page:1, size:0, sort:'', dir:1, filters:{} };   // 默认显示全部行；不再读旧的 kb_pgsize 偏好
 var FACETS = {}, openFilter = null, editing = null;
 var TYPE_LABEL = {text:'文本',number:'数字',date:'日期',select:'单选',multiselect:'多选',
                   checkbox:'勾选',image:'图片',formula:'公式'};
@@ -186,8 +186,9 @@ function rebuildGroups() {
   var map = Object.create(null);
   META.tables.forEach(function (t) {
     var g = t.group_name || t.name;
-    if (!map[g]) map[g] = {name:g, icon:t.icon||'📄', sort:t.sort, sheets:[]};
-    map[g].sheets.push(t);
+    var gkey = (t.project || '') + ' ' + g;   // 不同项目允许同名分组/表：分组键必须带项目
+    if (!map[gkey]) map[gkey] = {name:g, project:t.project||'', icon:t.icon||'📄', sort:t.sort, sheets:[]};
+    map[gkey].sheets.push(t);
   });
   GROUPS = Object.keys(map).map(function (k) {
     var g = map[k];
@@ -433,7 +434,7 @@ function openSheet(tid, keepState) {
   $('table-view').classList.add('on');
   liveConnect();                     // 实时刷新：换表就换一条推送连接
   setTvName(t, t ? curGroupName(t) + ' · ' + (t.name.split('·')[1] || t.name) : '');
-  $('btn-import').style.display = (t && t.my_role === 'editor') ? '' : 'none';
+  $('btn-import').style.display = 'none';   // 导入已并进「导入 / 导出」下拉；保留隐藏按钮给移动端「更多」和旧入口调用
   syncFilterBtn(t);
   $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
   $('btn-sync').style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
@@ -698,6 +699,7 @@ function setTvName(t, txt) {
   if (!el) return;
   var src = (t && t.sync_sources && t.sync_sources.length) ? t.sync_sources : null;
   el.textContent = txt;
+  el.title = txt || '';      // 标题被省略号截断时，悬停能看全名
   // 副本本身也是同步目标：有副本角标时不再显示「汇总总表」，免得一个表两个 chip 互相矛盾
   if (src && !(t && t.replica_of)) {
     el.appendChild(document.createTextNode(' '));

@@ -540,13 +540,6 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&openFilter)
 
 /* ============ 历史 / 新增行 / 导出 ============ */
 $('btn-new-table').onclick=function(){openNewTable('');};
-$('pg-size').value = String(state.size);
-$('pg-size').onchange=function(){
-  state.size = +this.value; state.page = 1;
-  localStorage.setItem('kb_pgsize', String(state.size));
-  renderRows(ROWS_CACHE[curRowsKey(state.tid)] || {rows:[], total:0, facets:{}});  // 立即清空旧页
-  loadRows();
-};
 $('btn-new-project').onclick=openNewProject;
 $('btn-new-table-sb').onclick=function(){ openNewTable(''); };
 $('btn-back-proj').onclick=function(){ goHomeProjects(); };
@@ -613,9 +606,15 @@ function openExportMenu(){
   var b=$('btn-csv'); if(!b) return;
   closeExportMenu();
   var m=document.createElement('div'); m.className='ctx-menu view-menu'; m.id='export-menu';
-  m.innerHTML='<button type="button" class="ctx-item" data-fmt="csv"><span>导出 CSV</span></button>'
+  var t=curTable();
+  var imp = (t && t.my_role === 'editor')
+    ? '<button type="button" class="ctx-item" id="export-import"><span>导入 Excel / CSV</span></button>' : '';
+  m.innerHTML=imp
+    + '<button type="button" class="ctx-item" data-fmt="csv"><span>导出 CSV</span></button>'
     + '<button type="button" class="ctx-item" data-fmt="xlsx"><span>导出 Excel（.xlsx，含公式值、冻结表头）</span></button>';
   document.body.appendChild(m);
+  var impEl=m.querySelector('#export-import');
+  if(impEl) impEl.onclick=function(){ closeExportMenu(); openImport(false); };
   var r=b.getBoundingClientRect();
   m.style.left=Math.max(8, Math.min(r.left, window.innerWidth-m.offsetWidth-8))+'px';
   m.style.top=Math.round(r.bottom+6)+'px';
@@ -638,7 +637,8 @@ $('btn-filter').onclick = function () { openAdvancedFilter(); };
 $('btn-replica').onclick = function () {
   var t = curTable();
   if (!t) return;
-  if (t.replica_of) openReleaseReplica(); else openCreateReplica();
+  // 按钮就叫「建立副本」：副本上再建会作为同主的兄弟副本；解除副本在「更多」菜单里
+  openCreateReplica();
 };
 $('btn-hist').onclick=async function(){
   var t=curTable();

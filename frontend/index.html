@@ -114,6 +114,10 @@ body.sb-collapsed #sidebar { display:none !important; }
 .tb-tools .search-box input { width:100%; }
 .tb-tools #tv-name { font-size:var(--fs-xl); font-weight:400; letter-spacing:-.1px;
   flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (min-width:861px){
+  .tb-tools{ flex-wrap:nowrap; }
+  .tb-tools #tv-name{ flex:0 1 auto; min-width:90px; max-width:420px; }
+}
 .search-box { position:relative; }
 .search-box input { height:32px; width:220px; padding:0 12px 0 30px; border:1px solid var(--border);
   border-radius:var(--radius-sm); font-size:var(--fs-md); outline:none; background:var(--panel);
@@ -1329,8 +1333,8 @@ body:not(.in-table):not(.in-analysis) #sidebar { display:none; }
             <span>重置</span>
           </button>
           <button class="btn" id="btn-add-row" style="display:none">＋ 行</button>
-          <button class="btn" id="btn-csv">导出</button>
-          <button class="btn" id="btn-import">导入</button>
+          <button class="btn" id="btn-csv">导入 / 导出</button>
+          <button class="btn" id="btn-import" style="display:none">导入</button>
           <button class="btn" id="btn-hist">变动历史</button>
           <button class="btn" id="btn-filter">筛选</button>
           <button class="btn" id="btn-analysis">分析</button>
@@ -1350,12 +1354,6 @@ body:not(.in-table):not(.in-analysis) #sidebar { display:none; }
         <div class="empty-box" id="empty" style="display:none">还没有数据</div>
       </div>
       <div class="pager">
-        <select id="pg-size" class="pg-size" title="每页显示条数">
-          <option value="50">50 条/页</option>
-          <option value="100">100 条/页</option>
-          <option value="300">300 条/页</option>
-          <option value="0">全部</option>
-        </select>
         <span class="pg-total" id="pg-total"></span>
         <span style="flex:1"></span>
         <div id="pg-btns" style="display:flex;gap:4px"></div>
