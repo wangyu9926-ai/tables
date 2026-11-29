@@ -129,6 +129,18 @@ def create_replica(tid: int, req: ReplicaReq):
            (new_id, c['key'], c['label'], c['type'], c['options'], c['option_colors'],
             c['expr'], c['width'], c['sort'], c['required'], c['hidden']))
 
+    # 主表的团队视图（shared=1）一并复制给副本：筛选等视图别人也能直接用
+    actor0 = (AUTH_USER.get() or {}).get('uid') or 0
+    view_copied = 0
+    for v in q("SELECT name,config FROM kb_view WHERE table_id=%s AND shared=1", (tid,)):
+        try:
+            ex("INSERT INTO kb_view(table_id,name,owner_id,owner_name,shared,config) "
+               "VALUES(%s,%s,%s,%s,1,%s)",
+               (new_id, v['name'], actor0, 'replica', v['config']))
+            view_copied += 1
+        except Exception as e:
+            print(f'[replica] copy view failed: {e!r}', flush=True)
+
     _tt, _st, clean = _sync_validate(new_id, tid, mapping)
     actor = (AUTH_USER.get() or {}).get('username') or ''
     sid = ex("INSERT INTO kb_sync(target_tid,source_tid,name,mapping,enabled,created_by) "
@@ -166,7 +178,7 @@ def create_replica(tid: int, req: ReplicaReq):
     audit(new_id, None, 'replica_create', {'master_tid': tid, 'master_name': src.get('name') or ''})
     clear_perm_cache()
     return {'ok': True, 'id': new_id, 'sync_id': sid, 'job': job,
-            'granted': granted, 'inherited': inherited}
+            'granted': granted, 'inherited': inherited, 'views_copied': view_copied}
 
 
 @router.get("/api/tables/{tid}/replica")

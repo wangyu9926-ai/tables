@@ -385,7 +385,20 @@ function openSheet(tid, keepState) {
   closeRowPanel();
   closeMobileSidebar();
   state.tid = tid;
-  if (!keepState) { state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = ''; }
+  if (!keepState) {
+    state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = '';
+    // 这张表如果被“固定”了默认视图，打开就按它的筛选/排序显示（所有人一致）
+    var _dvT = (typeof META !== 'undefined' && META.tables) ? META.tables.filter(function (x) { return x.id === tid; })[0] : null;
+    var dv = _dvT && _dvT.default_view && _dvT.default_view.config;
+    if (dv) {
+      state.kw = dv.kw || '';
+      state.sort = dv.sort || '';
+      state.dir = dv.dir || 1;
+      state.filters = (dv.filters && typeof dv.filters === 'object') ? dv.filters : Object.create(null);
+      $('kw').value = state.kw;
+      setTimeout(function () { toast('已按固定视图「' + _dvT.default_view.name + '」显示'); }, 400);
+    }
+  }
   var t = META.tables.find(function (x) { return x.id === tid; });
   // 定位所属项目（侧栏按项目过滤）
   curProject = PROJECTS.find(function (p) {

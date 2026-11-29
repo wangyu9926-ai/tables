@@ -559,6 +559,27 @@ def _build_meta():
             continue
         if isinstance(_d, dict) and _d.get('master_tid'):
             replica_of[_tid] = int(_d['master_tid'])
+    # 每张表被“固定”的默认视图（筛选/排序随表打开就生效）
+    pins = {}
+    for r in q("SELECT k,v FROM kb_setting WHERE k LIKE 'view_default:%%'"):
+        try:
+            pins[int(str(r['k']).split(':', 1)[1])] = int(r['v'])
+        except Exception:
+            continue
+    views = {}
+    if pins:
+        ids = sorted(set(pins.values()))
+        for r in q("SELECT id,table_id,name,config FROM kb_view WHERE id IN (%s)"
+                   % ','.join(['%s'] * len(ids)), tuple(ids)):
+            if pins.get(int(r['table_id'])) == int(r['id']):
+                cfg = r['config']
+                if isinstance(cfg, str):
+                    try:
+                        cfg = json.loads(cfg)
+                    except Exception:
+                        cfg = {}
+                views[int(r['table_id'])] = {'id': int(r['id']), 'name': r['name'],
+                                             'config': cfg if isinstance(cfg, dict) else {}}
     out = [{'id': t['id'], 'name': t['name'], 'note': t['note'], 'project': t['project'],
             'group_name': t['group_name'], 'icon': t['icon'], 'sort': t['sort'],
             'count': counts.get(t['id'], 0),
@@ -567,7 +588,9 @@ def _build_meta():
             # 这张表是汇总总表时，列出它的子表：前端据此提示“改/删镜像行会同步回子表”
             'sync_sources': sync_src.get(t['id'], []),
             # 这张表是副本时给出主表 id（0/None 表示是普通表或主表）
-            'replica_of': replica_of.get(t['id'])} for t in tables]
+            'replica_of': replica_of.get(t['id']),
+            # 这张表被固定的默认视图（没有就是 None）
+            'default_view': views.get(t['id'])} for t in tables]
     prjs = [{'name': r['name'], 'icon': r['icon'], 'sort': r['sort']}
             for r in q("SELECT name,icon,sort FROM kb_project WHERE deleted=0 ORDER BY sort,name")]
     known = {p['name'] for p in prjs}

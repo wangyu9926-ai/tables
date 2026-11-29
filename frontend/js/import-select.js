@@ -692,6 +692,14 @@ function openTableMenu() {
   if (ME && ME.role === 'admin') add('新建表格',
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     function () { $('btn-new-table').click(); });
+  if (t && t.default_view) add('取消固定视图（' + t.default_view.name + '）',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+    function () {
+      closeTableMenu();
+      api('/api/tables/' + t.id + '/views/default', 'DELETE').then(function () {
+        refreshMeta(); toast('已取消固定：这张表不再默认带筛选');
+      }).catch(function (e) { toast('取消失败：' + e.message); });
+    });
   add('重置视图（清除搜索/筛选/排序）',
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 4v5h5"/></svg>',
     function () { resetView(); });

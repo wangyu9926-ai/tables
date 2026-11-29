@@ -61,3 +61,26 @@ def delete_view(vid: int):
         raise HTTPException(403, '只能删除自己保存的视图')
     ex("DELETE FROM kb_view WHERE id=%s", (vid,))
     return {'ok': True}
+
+
+@router.post("/api/tables/{tid}/views/{vid}/pin")
+def pin_view(tid: int, vid: int):
+    """把某个视图固定成这张表的默认视图：所有人打开这张表都按它的筛选/排序显示。"""
+    t = _need(tid)
+    need_table(tid, t.get('project') or '', write=True)
+    v = q("SELECT id,name FROM kb_view WHERE id=%s AND table_id=%s", (vid, tid), one=True)
+    if not v:
+        raise HTTPException(404, '视图不存在')
+    ex("INSERT INTO kb_setting(k,v) VALUES(%s,%s) ON DUPLICATE KEY UPDATE v=VALUES(v)",
+       ('view_default:%d' % tid, str(vid)))
+    audit(tid, None, 'pin_view', {'view': v['name']})
+    return {'ok': True, 'pinned': vid, 'name': v['name']}
+
+
+@router.delete("/api/tables/{tid}/views/default")
+def unpin_view(tid: int):
+    t = _need(tid)
+    need_table(tid, t.get('project') or '', write=True)
+    ex("DELETE FROM kb_setting WHERE k=%s", ('view_default:%d' % tid,))
+    audit(tid, None, 'unpin_view', {})
+    return {'ok': True}
