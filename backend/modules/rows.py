@@ -371,8 +371,13 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
                     errors.append({'index': i, 'id': rid,
                                    'detail': '列「%s」必填，不能清空' % bad['label']})
                     continue
-                cur.execute("UPDATE kb_row SET data=%s,ver=ver+1 WHERE id=%s AND table_id=%s",
-                            (jdump(merged), rid, tid))
+                # ver 必须进 WHERE：只在 Python 里比对完再 UPDATE 有 TOCTOU，
+                # 两个并发批量会把同一行的 ver 都当成有效、后写覆盖前写（丢更新）
+                cur.execute("UPDATE kb_row SET data=%s,ver=ver+1 WHERE id=%s AND table_id=%s AND ver=%s",
+                            (jdump(merged), rid, tid, int(row['ver'])))
+                if cur.rowcount == 0:
+                    conflicts.append({'index': i, 'id': rid, 'ver': int(row['ver']) + 1})
+                    continue
                 updated.append({'id': rid, 'ver': int(row['ver']) + 1, 'data': merged})
             else:
                 if nxt is None:
