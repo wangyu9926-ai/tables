@@ -680,8 +680,11 @@ function applyRoleUI() {
     var el = $(id); if (el) el.style.display = admin ? '' : 'none';
   });
   var t = curTable();
+  // 只有确实拿到了这张表才动「＋行」——刷新表结构的过程中 META 还没就绪时拿到的是空表，
+  // 那时去隐藏会让按钮“筛选之后就不见了、再也回不来”
+  var ar = $('btn-add-row');
+  if (ar && t) ar.style.display = (t.my_role === 'editor') ? '' : 'none';
   var canEdit = !!(t && t.my_role === 'editor');
-  var ar = $('btn-add-row'); if (ar) ar.style.display = canEdit ? '' : 'none';
   var sa = $('sheet-add'), fm = $('field-mgr'), sd = $('sheet-del');
   if (sa) sa.style.display = admin ? '' : 'none';
   var canFields = admin || !!(ME && ME.can_fields && t && t.my_role === 'editor');

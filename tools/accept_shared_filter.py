@@ -288,7 +288,7 @@ def cleanup():
         ex('DELETE FROM kb_user WHERE username LIKE %s', (TAG + '%',))
         ex('DELETE FROM kb_project WHERE name LIKE %s', (TAG + '%',))
         ex('DELETE FROM kb_audit WHERE INSTR(CAST(detail AS CHAR), %s) > 0', (TAG,))
-    except Exception as e:
+    except BaseException as e:
         print('   直连库清理未完成：%s' % e)
 
 
@@ -382,14 +382,13 @@ def main():
         print('清理完成。')
         return 0
 
+    r = admin.get('/api/meta')
+    if r.status_code == 401:
+        print('admin token 被拒（401）：服务用的密钥可能不是 GATE_SECRET_PATH 指向的这份。')
+        return 2
+    check_readonly(args.sessions)
     if args.perm:
         check_perm()
-    else:
-        r = admin.get('/api/meta')
-        if r.status_code == 401:
-            print('admin token 被拒（401）：服务用的密钥可能不是 GATE_SECRET_PATH 指向的这份。')
-            return 2
-        check_readonly(args.sessions)
 
     print('\nPASS %d  FAIL %d  XFAIL %d' % (PASS, FAIL, XFAIL))
     if FAILS:
