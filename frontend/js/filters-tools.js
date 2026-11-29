@@ -613,6 +613,11 @@ document.addEventListener('click', function(e){
 $('btn-csv').onclick=openExportMenu;
 $('btn-apikey').onclick = openApiKeys;
 $('btn-sync').onclick = openSyncMgr;
+$('btn-replica').onclick = function () {
+  var t = curTable();
+  if (!t) return;
+  if (t.replica_of) openReleaseReplica(); else openCreateReplica();
+};
 $('btn-hist').onclick=async function(){
   var t=curTable();
   var d=await api('/api/tables/'+state.tid+'/audit?limit=200');

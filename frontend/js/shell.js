@@ -402,6 +402,12 @@ function openSheet(tid, keepState) {
   $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
   $('btn-sync').style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
   $('btn-apikey').style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
+  // 副本入口直接放工具栏（手机端的「更多」菜单里也有同一项）
+  var rb = $('btn-replica');
+  if (rb) {
+    rb.style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
+    rb.textContent = (t && t.replica_of) ? '解除副本' : '建立副本';
+  }
   renderSidebar(); renderSheetBar(); renderHead();
   if (!ROWS_CACHE[curRowsKey(tid)]) {
     // 这张 Sheet 没有现成的数据：先把上一张的行清掉、显示“加载中”，不让旧数据挂在新表头下面
@@ -419,6 +425,12 @@ function renderAll() {
     $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
     $('btn-sync').style.display = (ME && ME.role === 'admin') ? '' : 'none';
     $('btn-apikey').style.display = (ME && ME.role === 'admin') ? '' : 'none';
+    var _rb = $('btn-replica');
+    if (_rb) {
+      var _t = (typeof curTable === 'function') ? curTable() : null;
+      _rb.style.display = (ME && ME.role === 'admin') ? '' : 'none';
+      _rb.textContent = (_t && _t.replica_of) ? '解除副本' : '建立副本';
+    }
     renderSidebar(); renderSheetBar(); renderHead(); loadRows();
   } else if ($('proj-view').style.display === 'block') {
     openProject(curProject ? curProject.name : (PROJECTS[0] && PROJECTS[0].name));

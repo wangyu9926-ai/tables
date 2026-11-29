@@ -500,7 +500,7 @@ function openCreateReplica() {
         var box = $('rep-users');
         if (!box) return;
         var pick = list.filter(function (u) { return u.role !== 'admin' && u.status === 1; });
-        if (!pick.length) { box.innerHTML = '<span style="color:var(--text-3)">没有可授权的账号</span>'; return; }
+        if (!pick.length) { box.innerHTML = '<span style="color:var(--text-3)">还没有可授权的普通账号（管理员账号不需要授权）。先去右上角「用户管理」添加同事，再回来建副本。</span>'; return; }
         box.innerHTML = pick.map(function (u) {
           return '<label style="display:flex;align-items:center;gap:8px;padding:4px 2px;cursor:pointer">'
             + '<input type="checkbox" value="' + u.id + '">'
