@@ -464,6 +464,7 @@ async function refreshMeta(selectTid) {
     curProject = PROJECTS.find(function (p) {
       return p.groups.some(function (g) { return g.sheets.some(function (s) { return s.id === state.tid; }); });
     }) || curProject;
+    if (typeof applyRoleUI === 'function') applyRoleUI();
     renderAll();
   } else {
     renderAll();
