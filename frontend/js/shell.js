@@ -399,7 +399,7 @@ function openSheet(tid, keepState) {
     state.filters = (dv.filters && typeof dv.filters === 'object') ? dv.filters : Object.create(null);
     state.page = 1;
     if ($('kw')) $('kw').value = state.kw;
-    setTimeout(function () { toast('已按固定视图「' + _dvT.default_view.name + '」显示'); }, 400);
+    // 不再每次打开都弹深色提示条（用户觉得像“黑框弹出”）；想看当前视图点「视图」就有勾选标记
   }
   var t = META.tables.find(function (x) { return x.id === tid; });
   // 定位所属项目（侧栏按项目过滤）
