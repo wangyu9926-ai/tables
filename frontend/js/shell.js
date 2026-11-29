@@ -152,6 +152,7 @@ async function boot() {
   if (document.body.classList.contains('in-table') && state.tid) {
     if (META.tables.some(function (x) { return x.id === state.tid; })) {
       $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
+    syncFilterBtn((typeof curTable === 'function') ? curTable() : null);
       renderSidebar(); renderSheetBar(); renderHead(); loadRows();
     } else { goHomeProjects(); }
   } else if ($('analysis-view').classList.contains('on')) {
@@ -399,6 +400,7 @@ function openSheet(tid, keepState) {
   liveConnect();                     // 实时刷新：换表就换一条推送连接
   setTvName(t, t ? curGroupName(t) + ' · ' + (t.name.split('·')[1] || t.name) : '');
   $('btn-import').style.display = (t && t.my_role === 'editor') ? '' : 'none';
+  syncFilterBtn(t);
   $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
   $('btn-sync').style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
   $('btn-apikey').style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
@@ -416,6 +418,19 @@ function openSheet(tid, keepState) {
   }
   loadRows().then(prefetchRows, function () {});   // 切过来之后顺手把同组相邻的 Sheet 备好，下次切换零等待
   saveView({ v: 'table', tid: tid, kw: state.kw, page: state.page, sort: state.sort, dir: state.dir, filters: state.filters });
+}
+/* 工具栏「筛选」按钮：有筛选时显示条数，点开就是高级筛选面板 */
+function syncFilterBtn(t) {
+  var b = $('btn-filter');
+  if (!b) return;
+  b.style.display = t ? '' : 'none';
+  var n = 0;
+  try {
+    if (isAdvFilter(state.filters)) n = (state.filters.conds || []).length;
+    else n = Object.keys(state.filters || {}).filter(function (k) { return state.filters[k]; }).length;
+  } catch (e) { n = 0; }
+  b.textContent = n ? ('筛选 · ' + n) : '筛选';
+  b.classList.toggle('btn-primary', !!n);
 }
 function curGroupName(t) { return t ? (t.group_name || t.name) : ''; }
 function renderAll() {

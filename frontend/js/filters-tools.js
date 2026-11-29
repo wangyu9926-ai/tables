@@ -613,6 +613,7 @@ document.addEventListener('click', function(e){
 $('btn-csv').onclick=openExportMenu;
 $('btn-apikey').onclick = openApiKeys;
 $('btn-sync').onclick = openSyncMgr;
+$('btn-filter').onclick = function () { openAdvancedFilter(); };
 $('btn-replica').onclick = function () {
   var t = curTable();
   if (!t) return;
