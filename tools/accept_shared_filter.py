@@ -6,7 +6,7 @@
 
   python tools/accept_shared_filter.py                          # 只读检查（默认）
   python tools/accept_shared_filter.py --sessions 15            # 只读 + 15 个独立会话稳定性
-  python tools/accept_shared_filter.py --perm                   # 追加权限 XFAIL（写 __pretest__ 临时数据，退出前清理）
+  python tools/accept_shared_filter.py --perm                   # 追加权限 XFAIL + 多条件高级筛选回归（写 __pretest__ 临时数据，退出前清理）
   python tools/accept_shared_filter.py --cleanup                # 只清上次残留，不跑检查
 
 --check（默认）不写任何数据：
@@ -333,6 +333,27 @@ def check_perm():
         xfail('viewer DELETE shared-filter 被拒', '现状 200：只读账号能清所有人的筛选（views.py 缺 write=True）')
     else:
         check('viewer DELETE shared-filter 被拒', False, '意外状态 %s' % r.status_code)
+
+    # P1-2 回归：多条件高级筛选（payload 超过 kb_setting.v 的 255 字符）。
+    # 期望：要么写读一致；要么写端明确回 400（“条件太多/内容过长”），不能静默截断成非法 JSON。
+    long_val = 'x' * 60
+    adv = {'logic': 'and', 'conds': [
+        {'key': 'col%d' % i, 'op': 'eq', 'value': long_val} for i in range(4)]}
+    payload = {'filters': adv, 'sort': '', 'dir': 1, 'kw': ''}
+    nchar = len(json.dumps(payload, ensure_ascii=False))
+    print('   高级筛选 payload 长度：%d 字符（v 上限 255）' % nchar)
+    r = admin.post('/api/tables/%d/shared-filter' % tid, payload)
+    if r.status_code == 200:
+        sf = next((t.get('shared_filter') for t in j(admin.get('/api/meta')).get('tables', [])
+                   if int(t['id']) == tid), None)
+        check('3+ 条高级筛选写读一致', bool(sf) and sf.get('filters') == adv,
+              '读回=%s' % (json.dumps(sf, ensure_ascii=False)[:120] if sf else None))
+        admin.delete('/api/tables/%d/shared-filter' % tid)
+    elif r.status_code == 400 and any(k in r.text for k in ('太多', '过长', '超长', '超出')):
+        xfail('3+ 条高级筛选写读一致',
+              '现状 400（kb_setting.v=255，写端明确拒绝；未静默截断）：%s' % r.text[:80])
+    else:
+        check('3+ 条高级筛选写读一致', False, '意外状态 %s %s' % (r.status_code, r.text[:120]))
 
 
 # ---------------- 入口 ----------------

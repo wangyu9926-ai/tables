@@ -405,8 +405,9 @@ var cellPop = null;
 function closeCellPop(){ if(cellPop){ cellPop.remove(); cellPop=null; } }
 function openSelectPop(td, c){
   closeCellPop();
-  var tr=td.closest('tr'), key=c.key;
-  var cur=td.textContent.trim(); if(cur==='—')cur='';
+  var tr=td.closest('tr'), key=c.key, rid=+tr.getAttribute('data-rid');
+  var rawv=(ROWDATA[rid]||{})[key];
+  var cur=(rawv===null||rawv===undefined)?'':String(rawv);
   var pop=document.createElement('div');
   pop.className='cell-pop';
   var r=td.getBoundingClientRect();
@@ -466,6 +467,28 @@ function openMultiPop(td, c){
   },0);
 }
 
+/* 网格里显示的是格式化后的值（百分比/千分位/批注角标），编辑要的是原始值。
+   cellPlainText 去掉批注角标；submitCellValue 把带 % 的显示值还原成原值。 */
+function cellPlainText(td){
+  var clone=td.cloneNode(true);
+  clone.querySelectorAll('.cmt-dot').forEach(function(x){ x.remove(); });
+  return clone.textContent.trim();
+}
+function hasPercentFormat(c){
+  var opts=c&&c.options;
+  var df=(opts&&!Array.isArray(opts))?opts.display_format:null;
+  return !!(df&&df.percent);
+}
+function submitCellValue(c,v){
+  if(hasPercentFormat(c)){
+    var s=String(v==null?'':v).trim();
+    if(/%\s*$/.test(s)){
+      var n=parseFloat(s.replace(/[,\s%]/g,''));
+      if(isFinite(n)) return n/100;
+    }
+  }
+  return v;
+}
 function openEdit(td, seed){
   if(td.querySelector('input')||document.querySelector('.cell-pop')) return;   // 已在编辑
   var c=colByKey(td.getAttribute('data-f'));
@@ -474,12 +497,19 @@ function openEdit(td, seed){
   if(et && et.my_role!=='editor'){ toast('只读权限，不能修改数据'); return; }
   if(c.type==='image'){ openImageEditor(td.closest('tr'),c,td); return; }
   if(c.type==='checkbox'){
-    var tr0=td.closest('tr'), cur0=td.textContent.indexOf('是')!==-1;
+    var tr0=td.closest('tr'), rid0=+tr0.getAttribute('data-rid');
+    var cur0=!!((ROWDATA[rid0]||{})[c.key]);
     patchCell(tr0, c.key, !cur0); return;
   }
   if(c.type==='select'){ openSelectPop(td,c); return; }
   if(c.type==='multiselect'){ openMultiPop(td,c); return; }
-  var raw=td.textContent.trim(); if(raw==='—')raw='';
+  var rid=+td.closest('tr').getAttribute('data-rid');
+  var rawVal=(ROWDATA[rid]||{})[c.key];
+  var raw;
+  if(c.type==='number') raw=cellPlainText(td);                 // 显示值（百分比保留），提交时还原
+  else if(c.type==='date') raw=String(rawVal==null?'':rawVal).slice(0,10);
+  else raw=(typeof rawVal==='string'||typeof rawVal==='number')?String(rawVal):cellPlainText(td);
+  if(raw==='—')raw='';
   var orig=td.innerHTML;
   if(c.type==='date'){
     var rawD=raw.slice(0,10);
@@ -488,7 +518,7 @@ function openEdit(td, seed){
     var commitD=function(v){
       iptD.onblur=null;
       if(String(v||'')===String(rawD)){ td.innerHTML=orig; editing=false; return; }
-      patchCell(td.closest('tr'), c.key, v);
+      patchCell(td.closest('tr'), c.key, submitCellValue(c, v));
     };
     iptD.focus();
     iptD.onclick=function(){ openDatePicker(iptD,{onPick:commitD}); };
@@ -519,7 +549,7 @@ function openEdit(td, seed){
     var v = ipt.value;
     ipt.onblur = null;
     if (v === raw) { td.innerHTML = orig; editing = false; return; }
-    patchCell(td.closest('tr'), c.key, v);
+    patchCell(td.closest('tr'), c.key, submitCellValue(c, v));
   };
   ipt.onkeydown=function(e){
     if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); commit(); }
@@ -535,7 +565,19 @@ function openEdit(td, seed){
   ipt.onblur=commit;
   editing=true;
 }
-async function saveRowValue(rid,key,val){
+/* 同一行连续保存必须串行：后一个请求要等前一个回来、g.ver 更新后再发，
+   否则两次都带旧 ver，服务端会把用户自己的第二次编辑判成 409。 */
+var ROW_SAVE_Q = Object.create(null);
+function saveRowValue(rid,key,val){
+  var prev=ROW_SAVE_Q[rid]||Promise.resolve();
+  var run=prev.then(function(){ return _saveRowValue(rid,key,val); },
+                    function(){ return _saveRowValue(rid,key,val); });
+  ROW_SAVE_Q[rid]=run;
+  function done(){ if(ROW_SAVE_Q[rid]===run) delete ROW_SAVE_Q[rid]; }
+  run.then(done, done);
+  return run;
+}
+async function _saveRowValue(rid,key,val){
   var tr=document.querySelector('#tbody tr[data-rid="'+rid+'"]');
   var g=null, gi=-1;
   if(GRID){ for(var i=0;i<GRID.d.rows.length;i++){ if(GRID.d.rows[i].id===rid){ g=GRID.d.rows[i]; gi=i; break; } } }

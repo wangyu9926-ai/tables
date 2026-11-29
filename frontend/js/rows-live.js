@@ -244,6 +244,7 @@ document.addEventListener('keydown', function (e) {
   }
 });
 function renderRows(d) {
+  if (!d || !Array.isArray(d.rows)) return;   // 错误响应/坏缓存不渲染，避免该表永久卡在加载中
   hideRowInsert();
   FACETS = d.facets || {};
   ROWDATA = {};
@@ -340,7 +341,7 @@ window.addEventListener('focus', scheduleSoftRefresh);
    正在编辑格子 / 行编辑侧栏开着 / 弹窗里在填表 / 忙碌遮罩时先攒着，等手上的动作结束再刷新。
    推送只带"哪几行变了"、不带数据，所以永远不会把你没保存的输入冲掉；
    两个人同时改同一格由服务端的版本号（乐观锁）裁决，后保存的那个会收到 409 提示。 */
-var LIVE = { es: null, tid: null, poll: null, timer: null, retry: null, lastSeq: 0,
+var LIVE = { es: null, tid: null, poll: null, timer: null, retry: null, lastSeq: 0, gen: 0,
              inflight: false, dirty: false, pending: false, failed: 0, updateIds: null };
 function liveClose() {
   if (LIVE.es) { try { LIVE.es.close(); } catch (e) {} LIVE.es = null; }
@@ -349,6 +350,7 @@ function liveClose() {
   if (LIVE.retry) { clearTimeout(LIVE.retry); LIVE.retry = null; }
   LIVE.tid = null; LIVE.lastSeq = 0; LIVE.dirty = false; LIVE.pending = false; LIVE.failed = 0;
   LIVE.updateIds = null;
+  LIVE.gen = (LIVE.gen || 0) + 1; LIVE.inflight = false;   // 旧请求作废：回调按 gen/tid 丢弃
 }
 function liveBusy() {
   return !!(editing || BUSY_TIMER || document.querySelector('#modal-root .box')
@@ -415,6 +417,10 @@ function livePatchSomeRows(rows) {
   });
   return true;
 }
+function liveStateKey() {
+  return [state.tid, state.page, state.size, state.kw, state.sort, state.dir,
+          JSON.stringify(state.filters || {})].join('|');
+}
 function liveRefresh() {
   if (!state.tid || LIVE.tid !== state.tid) return;
   if (!document.getElementById('table-view').classList.contains('on')) return;
@@ -423,16 +429,21 @@ function liveRefresh() {
   if (LIVE.inflight) { LIVE.dirty = true; return; }
   var ids = LIVE.updateIds; LIVE.updateIds = null;
   var fast = !!(ids && ids.length);
+  var gen = LIVE.gen, tid = state.tid, sk = liveStateKey();
   var req = fast ? api('/api/tables/' + state.tid + '/rows/by-ids?ids=' + ids.join(','))
                  : liveFetchPage();
   LIVE.inflight = true;
   req.then(function (d) {
+    if (gen !== LIVE.gen || LIVE.tid !== tid) return;   // 已切表/重连：旧响应直接丢
     LIVE.inflight = false;
+    if (sk !== liveStateKey()) { LIVE.dirty = true; liveSchedule(); return; }  // 翻页/筛选已变：重取
     if (LIVE.dirty) { LIVE.dirty = false; liveSchedule(); }
     var patched = false;
     try { patched = fast ? livePatchSomeRows(d && d.rows) : livePatchRows(d); } catch (e) { patched = false; }
     if (!patched) renderRows(d);            // 行集合变了才整页重绘
-  }).catch(function () { LIVE.inflight = false; });
+  }).catch(function () {
+    if (gen === LIVE.gen && LIVE.tid === tid) LIVE.inflight = false;
+  });
 }
 function liveRetryLater() {
   if (LIVE.retry) return;
@@ -535,8 +546,8 @@ function prefetchRows() {
     if (ROWS_CACHE[key] || (state.tid === t.id && state.page === 1 && !state.kw && !state.sort)) { idle(next, {timeout: 2000}); return; }
     idle(function () {
       fetch('/api/tables/' + t.id + '/rows?page=1&size=' + state.size + '&q=&sort=&dir=asc&filters=%7B%7D')
-        .then(function (r) { return r.json(); })
-        .then(function (d) { rowsCachePut(key, d); })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d && Array.isArray(d.rows)) rowsCachePut(key, d); })
         .catch(function () {})
         .then(function () { setTimeout(next, 200); });
     }, {timeout: 4000});

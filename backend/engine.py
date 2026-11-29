@@ -543,6 +543,18 @@ CELL_MAX_MULTI = 200
 CELL_MAX_IMAGE = 2000
 
 
+def _col_percent(col):
+    """列是否配置了百分比显示格式（options.display_format.percent）。"""
+    opts = col.get('options')
+    if isinstance(opts, str):
+        try:
+            opts = json.loads(opts)
+        except Exception:
+            opts = None
+    df = opts.get('display_format') if isinstance(opts, dict) else None
+    return bool(isinstance(df, dict) and df.get('percent'))
+
+
 def norm_val(col, v):
     """按列类型规范化单元格值（对齐参考项目 _norm_val）；超限抛 ValueError（接口转成 400）"""
     t = col['type']
@@ -556,10 +568,13 @@ def norm_val(col, v):
         m = re.fullmatch(r'(-?\d+(?:\.\d+)?)\s*(亿|万|千|w|W|k|K)?%?', s)
         if m:
             num, unit = m.group(1), m.group(2) or ''
-            if not unit and '.' not in num:
+            pct = s.endswith('%') and _col_percent(col)
+            if not unit and '.' not in num and not pct:
                 return int(num)           # 纯整数直接按整数解析：18 位订单号 / 商品 ID 经过 float 会丢末尾几位
             n = float(num) * {'亿': 1e8, '万': 1e4, 'w': 1e4, 'W': 1e4,
                               '千': 1e3, 'k': 1e3, 'K': 1e3}.get(unit, 1)
+            if pct:
+                n /= 100.0                # 界面显示 12% → 库里存 0.12
             return int(n) if n.is_integer() else n
         try:
             f = float(s)
