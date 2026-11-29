@@ -432,8 +432,12 @@ function openAdvancedFilter(seedKey){
             config: { kw: state.kw || '', sort: state.sort || '', dir: state.dir || 1,
                       filters: state.filters || {}, page: 1 }
           }).then(function (r) {
-            refreshMeta();
-            toast('已存为团队视图「' + nm + '」：别人打开这张表，在「视图」下拉里能选到');
+            var vid = r && r.id;
+            if (!vid) { toast('已存为团队视图「' + nm + '」'); return; }
+            api('/api/tables/' + t.id + '/views/' + vid + '/pin', 'POST', {}).then(function () {
+              refreshMeta();
+              toast('已固定：所有人打开这张表都按这个筛选显示');
+            }).catch(function (e) { toast('已存为团队视图「' + nm + '」（固定失败：' + e.message + '）'); });
           }).catch(function (e) { toast('存团队视图失败：' + e.message); });
         }
       };

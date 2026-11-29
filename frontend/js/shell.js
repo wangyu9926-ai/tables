@@ -152,7 +152,10 @@ async function boot() {
   if (document.body.classList.contains('in-table') && state.tid) {
     if (META.tables.some(function (x) { return x.id === state.tid; })) {
       $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
-    syncFilterBtn((typeof curTable === 'function') ? curTable() : null);
+      syncFilterBtn((typeof curTable === 'function') ? curTable() : null);
+      // 本地缓存的 meta 可能是旧的（还没有 default_view）：拿到最新 meta 后再套一次固定筛选，
+      // 这是"刷新一次筛选就掉"的根因
+      applyPinnedFilter(state.tid);
       renderSidebar(); renderSheetBar(); renderHead(); loadRows();
     } else { goHomeProjects(); }
   } else if ($('analysis-view').classList.contains('on')) {
@@ -399,8 +402,8 @@ function openSheet(tid, keepState) {
   if (!keepState) {
     state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = '';
   }
-  // 说明：这里**不**自动套用“团队默认视图”——每张表的筛选只属于这张表，
-  // 谁想用团队视图就在「视图」下拉里自己选（以前自动套用会串到别的表，用户明确反对）。
+  // 这张表如果被固定了筛选：静默套用（只影响这张表，不串到别的表），刷新/切换都按它显示
+  applyPinnedFilter(tid);
   var t = META.tables.find(function (x) { return x.id === tid; });
   // 定位所属项目（侧栏按项目过滤）
   curProject = PROJECTS.find(function (p) {
@@ -434,19 +437,39 @@ function openSheet(tid, keepState) {
   loadRows().then(prefetchRows, function () {});   // 切过来之后顺手把同组相邻的 Sheet 备好，下次切换零等待
   saveView({ v: 'table', tid: tid, kw: state.kw, page: state.page, sort: state.sort, dir: state.dir, filters: state.filters });
 }
-/* 工具栏「筛选」按钮：有筛选时显示条数，点开就是高级筛选面板 */
+/* 工具栏「筛选」按钮：只负责显隐。
+   固定筛选是“静默”的——不在工具栏上标数字/变蓝，用户只在筛选面板里看到条件。 */
 function syncFilterBtn(t) {
   var b = $('btn-filter');
   if (!b) return;
   b.style.display = t ? '' : 'none';
-  var n = 0;
-  try {
-    if (isAdvFilter(state.filters)) n = (state.filters.conds || []).length;
-    else n = Object.keys(state.filters || {}).filter(function (k) { return state.filters[k]; }).length;
-  } catch (e) { n = 0; }
-  b.textContent = n ? ('筛选 · ' + n) : '筛选';
-  b.classList.toggle('btn-primary', !!n);
+  b.textContent = '筛选';
+  b.classList.remove('btn-primary');
 }
+
+/* 这张表被固定了筛选吗？（固定筛选 = 所有人打开这张表都按它筛，静默生效） */
+function pinnedFilter(tid) {
+  var t = (META && META.tables || []).filter(function (x) { return x.id === tid; })[0];
+  var v = t && t.default_view;
+  if (!v || !v.config) return null;
+  var c = v.config;
+  return { filters: (c.filters && typeof c.filters === 'object') ? c.filters : Object.create(null),
+           sort: c.sort || '', dir: c.dir || 1, kw: c.kw || '' };
+}
+
+/* 套用固定筛选：静默覆盖当前视图状态（刷新/切换/恢复都要按它显示） */
+function applyPinnedFilter(tid) {
+  var pv = pinnedFilter(tid);
+  if (!pv) return false;
+  state.filters = pv.filters;
+  state.sort = pv.sort;
+  state.dir = pv.dir;
+  state.kw = pv.kw;
+  state.page = 1;
+  var kw = $('kw'); if (kw) kw.value = state.kw;
+  return true;
+}
+
 function curGroupName(t) { return t ? (t.group_name || t.name) : ''; }
 function renderAll() {
   if ($('analysis-view').classList.contains('on')) {
