@@ -94,13 +94,16 @@ function openImageTrash() {
           $('it-body').innerHTML = '<table class="ua-tbl"><thead><tr><th>预览</th><th>来源表</th><th>类型</th><th>大小</th><th>删除时间</th><th style="width:130px">操作</th></tr></thead><tbody>'
             + rows.map(function (r) {
               return '<tr data-id="' + r.id + '">'
-                + '<td><img src="/api/tables/' + r.table_id + '/images/' + r.id + '" style="width:44px;height:30px;object-fit:cover;border-radius:5px;background:var(--gray-50)" '
-                + 'onerror="this.replaceWith(document.createTextNode(\'图片\'))"></td>'
+                + '<td><img src="/api/tables/' + r.table_id + '/images/' + r.id + '" style="width:44px;height:30px;object-fit:cover;border-radius:5px;background:var(--gray-50)"></td>'
                 + '<td>' + esc(r.table_name) + '</td><td>' + esc((r.mime || '').replace('image/', '')) + '</td>'
                 + '<td>' + kb(r.size) + '</td><td>' + esc(String(r.deleted_at || '').replace('T', ' ').slice(0, 16)) + '</td>'
                 + '<td><button class="mini" data-restore="' + r.id + '">恢复</button>'
                 + '<button class="mini danger" data-purge="' + r.id + '">彻底删除</button></td></tr>';
             }).join('') + '</tbody></table>';
+          // 图片挂了给个文字兜底：CSP 不允许内联 onerror，只能在这里绑（以前内联写法被 CSP 拦掉，兜底不生效）
+          $('it-body').querySelectorAll('img').forEach(function (im) {
+            im.onerror = function () { this.replaceWith(document.createTextNode('图片')); };
+          });
           $('it-body').querySelectorAll('[data-restore]').forEach(function (b) {
             b.onclick = function () {
               api('/api/images/trash/act', 'POST', { ids: [+b.getAttribute('data-restore')], action: 'restore' })

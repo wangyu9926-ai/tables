@@ -592,6 +592,17 @@ function rowVer(rid) {
   for (var i = 0; i < GRID.d.rows.length; i++) if (GRID.d.rows[i].id === rid) return +GRID.d.rows[i].ver || 1;
   return null;
 }
+/* 撤销要用的版本号：当前页拿不到（改完翻页/切过滤条件）就按 rid 现查一次，
+   以前直接放弃 -> 用户翻页后 Ctrl+Z 只会提示“这几行不在当前页，没改动” */
+async function verForUndo(rid) {
+  var v = rowVer(rid);
+  if (v !== null) return v;
+  try {
+    var d = await api('/api/tables/' + state.tid + '/rows/by-ids?ids=' + rid);
+    var r = (d && d.rows && d.rows[0]) || null;
+    return r ? (+r.ver || 1) : null;
+  } catch (e) { return null; }
+}
 async function applyUndoEntry(entry, redo) {
   if (UNDO_BUSY) return false;
   UNDO_BUSY = true; UNDO_SUPPRESS = true;
@@ -602,8 +613,8 @@ async function applyUndoEntry(entry, redo) {
     var rids = Object.keys(byRow);
     for (var i = 0; i < rids.length; i++) {
       var rid = +rids[i], list = byRow[rids[i]];
-      var ver = rowVer(rid);
-      if (ver === null) { fail += list.length; continue; }     // 不在当前页，拿不到版本号
+      var ver = await verForUndo(rid);
+      if (ver === null) { fail += list.length; continue; }     // 查不到版本号（行被删了）
       var data = {};
       list.forEach(function (c) { data[c.key] = redo ? c.new : c.old; });
       try { await api('/api/tables/' + state.tid + '/rows/' + rid, 'PATCH', { data: data, ver: ver }); ok += list.length; }

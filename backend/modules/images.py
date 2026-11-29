@@ -60,8 +60,14 @@ def upload_image(file: UploadFile = File(...), tid: int = Form(...)):
 
 @router.get("/api/tables/{tid}/images/{iid}")
 def get_image(tid: int, iid: int):
-    t = _need(tid)
-    need_table(tid, t.get('project') or '')
+    try:
+        t = _need(tid)
+        need_table(tid, t.get('project') or '')
+    except HTTPException:
+        # 表已经被删（图片随之进回收站）：管理员仍要能看到缩略图，
+        # 否则回收站里这些图片全是 404，界面上是一片破图、也没法判断要不要恢复
+        if (AUTH_USER.get() or {}).get('role') != 'admin':
+            raise
     r = q("SELECT mime,data FROM kb_image WHERE id=%s AND table_id=%s", (iid, tid), one=True)
     if not r:
         raise HTTPException(404, '图片不存在')

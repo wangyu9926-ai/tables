@@ -1137,6 +1137,8 @@ async def _next_with_user(request, call_next, user):
 @app.middleware("http")
 async def _gate_middleware(request, call_next):
     path, method = request.url.path, request.method
+    if path == '/favicon.ico':
+        return Response(status_code=204)          # 登录后静态目录里没有这个文件，别每次刷一条 404 红字
     if path == '/healthz':
         try:
             await run_in_threadpool(q, 'SELECT 1')    # 以前在事件循环里查库：数据库一慢，所有人都停住

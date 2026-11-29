@@ -19,6 +19,11 @@ class RowMoveReq(BaseModel):
 @router.get("/api/tables/{tid}/rows")
 def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
               sort: str = '', dir: str = 'asc', filters: str = ''):
+    # 分页参数先收敛：page<1 会被负切片切成“表尾几行”，size<0 会走到全量分支
+    if page < 1:
+        page = 1
+    if size < 0:
+        size = 50
     # 表/列结构直接从内存缓存取，省掉 2 次远程往返
     cached_t = None
     if _META['data']:
@@ -41,8 +46,10 @@ def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
 
     kw = (q or '').strip().lower()
     if kw:
+        # 布尔值不参与文本搜索：str(False)='false' 里含 a/e，搜 a、e 会把整表都命中
         data_rows = [r for r in data_rows
-                     if any(v is not None and kw in str(v).lower() for v in r['data'].values())]
+                     if any(v is not None and not isinstance(v, bool) and kw in str(v).lower()
+                            for v in r['data'].values())]
 
     multi = {}
     if filters:
@@ -111,10 +118,12 @@ def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
                         return False
                     if op == 'between':
                         b1, b2 = _num(raw), _num(raw2)
+                        if b1 is None and b2 is None:
+                            return False            # 两头都不是数字：条件写错了，不能当成“全部命中”
                         return (b1 is None or a >= b1) and (b2 is None or a <= b2)
                     b = _num(raw)
                     if b is None:
-                        return True
+                        return False                # 阈值不是数字：不匹配（以前 return True，等于静默返回全表）
                     return {'gt': a > b, 'lt': a < b, 'gte': a >= b, 'lte': a <= b}[op]
                 return True
             # 日期范围：起止一律按文本比较；传进来数字 / 对象时先转成文本，不能让比较本身报错
@@ -185,7 +194,12 @@ def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
                     pass
             return (0, 1, str(v))
         # 不能原地 sort：data_rows 可能直接引用共享视图缓存
-        data_rows = sorted(data_rows, key=keyf, reverse=(dir == 'desc'))
+        # 空值单独拎出来拼到最后：reverse=True 会把 key 里“空值优先级 1”翻到最前面，降序时空行占满第一页
+        def _is_blank(r):
+            v = r['data'].get(sort)
+            return v is None or str(v).strip() == ''
+        data_rows = (sorted([r for r in data_rows if not _is_blank(r)], key=keyf, reverse=(dir == 'desc'))
+                     + [r for r in data_rows if _is_blank(r)])
 
     total = len(data_rows)
     if size and size > 0:
@@ -296,6 +310,17 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
                     continue
                 merged = jload(row['data'])
                 merged.update(clean)
+                # 必填列不能借批量接口清空（单行 PATCH 有这道校验，批量漏了）
+                bad = None
+                for k in clean:
+                    c = bykey.get(k)
+                    if c and c['required'] and clean[k] in (None, '', []):
+                        bad = c
+                        break
+                if bad:
+                    errors.append({'index': i, 'id': rid,
+                                   'detail': '列「%s」必填，不能清空' % bad['label']})
+                    continue
                 cur.execute("UPDATE kb_row SET data=%s,ver=ver+1 WHERE id=%s AND table_id=%s",
                             (jdump(merged), rid, tid))
                 updated.append({'id': rid, 'ver': int(row['ver']) + 1, 'data': merged})
@@ -475,7 +500,9 @@ def update_row(tid: int, rid: int, req: RowReq):
     cur = q("SELECT data,ver FROM kb_row WHERE id=%s AND table_id=%s AND deleted=0", (rid, tid), one=True)
     if not cur:
         raise HTTPException(404, '行不存在')
-    if req.ver is None or int(req.ver) != int(cur['ver']):
+    if req.ver is None:
+        raise HTTPException(400, '缺少版本号 ver：改行必须带当前行的 ver（防止并发覆盖）')
+    if int(req.ver) != int(cur['ver']):
         raise HTTPException(409, '这行已被别人改过，请刷新后重试')
     cols = _table_columns(tid, include_hidden=True)
     bykey = {c['key']: c for c in cols if c['type'] != 'formula'}

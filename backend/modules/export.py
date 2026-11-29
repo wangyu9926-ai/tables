@@ -49,7 +49,10 @@ def export_table(tid: int, fmt: str = ''):
                         pass
                 elif v is not None and not isinstance(v, (int, float, str)):
                     v = str(v)
-                ws.cell(row=rw, column=j, value=v)
+                cell = ws.cell(row=rw, column=j, value=v)
+                if isinstance(v, str) and v[:1] in _CSV_DANGER:
+                    # 不让 Excel 把 =/+/-/@ 开头的内容当成公式执行；CSV 导出已做同样处理，两条路径口径要一致
+                    cell.data_type = 's'
         out = io.BytesIO()
         wb.save(out)
         fname = quote(f"{t['name']}.xlsx")

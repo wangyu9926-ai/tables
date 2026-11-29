@@ -1290,10 +1290,21 @@ def validate_expr(expr, cols, project=None, xt_check=None, pending=None):
     if xt_used:
         return True, ''          # 跨表结果依赖数据，建列时不做数值试算
 
+    # 裸标识符拦一道：只有 {列名} 才算引用列，别的 Name 节点（比如直接写“数量*2”）会被
+    # AST 当成变量名解析成功，求值却永远得 0 —— 以前这种公式能建列成功，整列静默算 0。
+    allowed = {f.upper() for f in _FUNCS} | {f.upper() for f in XT_FUNCS} | {'IFERROR'}
+    bare = sorted({n.id for n in ast.walk(tree)
+                   if isinstance(n, ast.Name) and n.id.upper() not in allowed})
+    if bare:
+        return False, ('引用列要写成花括号，例如 {数量}*2；这些名字不认识：%s'
+                       % '、'.join(bare[:5]))
+
     probe = {c['key']: 1 for c in cols}
     for c in cols:
         if c.get('type') == 'formula':
             probe[c['key']] = 1
     if eval_formula(expr, probe, project) is None:
-        return False, '公式语法错误或使用了不支持的函数'
+        # 试算是为了抓语法，但除零 / 空值参与运算也会返回 None，不能一律说成“语法错误”
+        return False, ('公式试算不通过（常见原因：除以 0 或引用了空值），'
+                       '可以用 IFERROR(...,"") 兜住')
     return True, ''
