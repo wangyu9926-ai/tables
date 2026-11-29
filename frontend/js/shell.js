@@ -443,7 +443,7 @@ function openSheet(tid, keepState) {
   var rb = $('btn-replica');
   if (rb) {
     rb.style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
-    rb.textContent = (t && t.replica_of) ? '解除副本' : '建立副本';
+    rb.textContent = '建立副本';   // 副本上再建 = 同主兄弟副本；解除副本在「更多」菜单
   }
   renderSidebar(); renderSheetBar(); renderHead();
   if (!ROWS_CACHE[curRowsKey(tid)]) {
@@ -550,7 +550,7 @@ function renderAll() {
     if (_rb) {
       var _t = (typeof curTable === 'function') ? curTable() : null;
       _rb.style.display = (ME && ME.role === 'admin') ? '' : 'none';
-      _rb.textContent = (_t && _t.replica_of) ? '解除副本' : '建立副本';
+      _rb.textContent = '建立副本';   // 副本上再建 = 同主兄弟副本；解除副本在「更多」菜单
     }
     renderSidebar(); renderSheetBar(); renderHead(); loadRows();
   } else if ($('proj-view').style.display === 'block') {
