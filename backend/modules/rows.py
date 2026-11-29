@@ -65,9 +65,20 @@ def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
     formula_keys = {c['key'] for c in cols if c['type'] == 'formula'}
 
     def _uses_formula(flt):
-        if isinstance(flt.get('conds'), list):
-            return any(isinstance(c.get('key'), str) and c['key'] in formula_keys
-                       for c in flt['conds'] if isinstance(c, dict))
+        """筛选条件里有没有公式列（含条件组里的）"""
+        if not isinstance(flt, dict):
+            return False
+        items = flt.get('conds')
+        if isinstance(items, list):
+            for c in items:
+                if not isinstance(c, dict):
+                    continue
+                if isinstance(c.get('conds'), list):
+                    if _uses_formula(c):
+                        return True
+                elif isinstance(c.get('key'), str) and c['key'] in formula_keys:
+                    return True
+            return False
         return any(isinstance(k, str) and k in formula_keys for k in flt)
 
     if multi and _uses_formula(multi):
@@ -146,32 +157,71 @@ def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
     # facets 来自视图缓存（筛选前全量统计），保证筛选浮层始终列出完整选项
     facets = view['facets']
 
+    # 条件求值：支持条件组（{logic,conds:[条件|子组]}，最多 3 层）。
+    # 求值口径：从左到右折叠，每条自带 logic（首条忽略），组作为一个整体参与折叠——
+    # 和界面“每行前面选且/或”的心智一致，不需要用户懂运算符优先级。
+    def _spec_of(it):
+        if not isinstance(it, dict):
+            return None
+        key = it.get('key')
+        if not isinstance(key, str) or key not in bykey:
+            return None                     # 列已经被删掉（或 key 不是文本）：忽略这条，不能把整表筛成空
+        op = it.get('op') if isinstance(it.get('op'), str) else None
+        if op == 'daterange':
+            return key, {'from': it.get('value') or '', 'to': it.get('value2') or ''}
+        if op:
+            return key, {'op': op, 'value': it.get('value'), 'value2': it.get('value2')}
+        if it.get('from') or it.get('to'):
+            return key, {'from': it.get('from') or '', 'to': it.get('to') or ''}
+        return None
+
+    def _group_pred(g, depth=0):
+        """条件组 -> 行谓词；没有有效条件返回 None"""
+        if not isinstance(g, dict) or depth > 3:
+            return None
+        items = g.get('conds')
+        if not isinstance(items, list):
+            return None
+        default_logic = 'or' if str(g.get('logic') or 'and').lower() == 'or' else 'and'
+        parts = []
+        for it in items[:50]:
+            if not isinstance(it, dict):
+                continue
+            if isinstance(it.get('conds'), list):
+                # 条件组：logic = 组内部怎么组合；join = 这个组和外面怎么连（缺省用外层默认）
+                sub = _group_pred(it, depth + 1)
+                if sub is None:
+                    continue
+                lg = str(it.get('join') or default_logic).lower()
+                parts.append(('or' if lg == 'or' else 'and', sub))
+            else:
+                lg = str(it.get('logic') or default_logic).lower()
+                sp = _spec_of(it)
+                if sp is None:
+                    continue
+                key, spec = sp
+                ctype = bykey[key]['type']
+                parts.append(('or' if lg == 'or' else 'and',
+                              lambda r, k=key, s=spec, t=ctype: match(r['data'].get(k), s, t)))
+        if not parts:
+            return None
+
+        def pred(r):
+            acc = None
+            for lg, p in parts:
+                v = bool(p(r))
+                if acc is None:
+                    acc = v
+                else:
+                    acc = (acc and v) if lg == 'and' else (acc or v)
+            return bool(acc)
+        return pred
+
     if multi:
         if isinstance(multi.get('conds'), list):
-            # 高级筛选：{logic:'and'|'or', conds:[{key,op,value,value2} | {key,op:'daterange',value,value2}]}
-            logic = 'or' if str(multi.get('logic') or 'and').lower() == 'or' else 'and'
-            conds = []
-            for c in multi['conds'][:20]:
-                if not isinstance(c, dict):
-                    continue
-                key = c.get('key')
-                if not isinstance(key, str) or key not in bykey:
-                    continue                    # 列已经被删掉（或 key 不是文本）：忽略这条，不能把整表筛成空
-                op = c.get('op') if isinstance(c.get('op'), str) else None
-                if op == 'daterange':
-                    spec = {'from': c.get('value') or '', 'to': c.get('value2') or ''}
-                elif op:
-                    spec = {'op': op, 'value': c.get('value'), 'value2': c.get('value2')}
-                elif c.get('from') or c.get('to'):
-                    spec = {'from': c.get('from') or '', 'to': c.get('to') or ''}
-                else:
-                    continue
-                conds.append((key, spec))
-            if conds:
-                def _row_hit(r):
-                    vals = [match(r['data'].get(k), s, bykey[k]['type']) for k, s in conds]
-                    return any(vals) if logic == 'or' else all(vals)
-                data_rows = [r for r in data_rows if _row_hit(r)]
+            pred = _group_pred(multi)
+            if pred is not None:
+                data_rows = [r for r in data_rows if pred(r)]
         else:
             data_rows = [r for r in data_rows if all(
                 match(r['data'].get(c), s, (bykey.get(c) or {}).get('type') or 'text')

@@ -483,20 +483,47 @@ function openCreateReplica() {
     + '副本与主表 <b>双向同步</b>：改任意一边都会同步到另一边。'
     + '结构（增删列）不跟随，副本里新增的行也不会写回主表。</div>'
     + '<label style="display:block;margin:14px 0 6px;color:var(--text-2)">副本名称</label>'
-    + '<input id="rep-name" maxlength="160" value="' + esc(def) + '" style="width:100%">',
+    + '<input id="rep-name" maxlength="160" value="' + esc(def) + '" style="width:100%">'
+    + '<label style="display:block;margin:14px 0 6px;color:var(--text-2)">授权给谁（可多选，副本专人专用）</label>'
+    + '<div id="rep-users" style="max-height:180px;overflow:auto;border:1px solid var(--border);'
+    + 'border-radius:8px;padding:6px 8px;font-size:var(--fs-md)">加载中…</div>'
+    + '<div style="margin-top:8px;font-size:var(--fs-md);color:var(--text-2)">授权级别：'
+    + '<select id="rep-role" data-native="1" style="height:30px;border:1px solid var(--border);border-radius:6px">'
+    + '<option value="editor">可编辑（改的值同步回主表）</option>'
+    + '<option value="viewer">只读</option></select></div>',
     '<button class="btn" id="rep-cancel">取消</button><button class="btn btn-primary" id="rep-ok">建立</button>',
     function () {
       $('rep-cancel').onclick = closeModal;
+      // 拉账号列表（admin 才有权限；失败就留空，不影响建副本）
+      api('/__auth/users').then(function (d) {
+        var list = (d && (d.users || d.rows)) || [];
+        var box = $('rep-users');
+        if (!box) return;
+        var pick = list.filter(function (u) { return u.role !== 'admin' && u.status === 1; });
+        if (!pick.length) { box.innerHTML = '<span style="color:var(--text-3)">没有可授权的账号</span>'; return; }
+        box.innerHTML = pick.map(function (u) {
+          return '<label style="display:flex;align-items:center;gap:8px;padding:4px 2px;cursor:pointer">'
+            + '<input type="checkbox" value="' + u.id + '">'
+            + '<span>' + esc(u.real_name || u.username) + '</span>'
+            + '<span style="color:var(--text-3)">' + esc(u.username) + '</span></label>';
+        }).join('');
+      }).catch(function () {
+        var box = $('rep-users');
+        if (box) box.innerHTML = '<span style="color:var(--text-3)">账号列表读不到（不影响建立副本）</span>';
+      });
       $('rep-ok').onclick = async function () {
         var nm = ($('rep-name').value || '').trim();
         if (!nm) { toast('请填副本名称'); return; }
+        var uids = Array.from(document.querySelectorAll('#rep-users input[type=checkbox]:checked'))
+          .map(function (x) { return +x.value; });
         $('rep-ok').disabled = true;
         try {
-          var d = await api('/api/tables/' + t.id + '/replica', 'POST', { name: nm });
+          var d = await api('/api/tables/' + t.id + '/replica', 'POST',
+                            { name: nm, grant_users: uids, grant_role: $('rep-role').value });
           closeModal();
           await refreshMeta();
           if (d && d.id) openSheet(d.id); else openProject(t.project);
-          toast('已建立副本：' + nm);
+          toast('已建立副本：' + nm + (d && d.granted ? ('（已授权 ' + d.granted + ' 人）') : ''));
         } catch (e) {
           $('rep-ok').disabled = false;
           toast('建立失败：' + e.message);

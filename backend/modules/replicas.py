@@ -25,6 +25,8 @@ _SYNCABLE = ('text', 'number', 'date', 'select', 'multiselect', 'checkbox')
 class ReplicaReq(BaseModel):
     name: str | None = None
     project: str | None = None
+    grant_users: list | None = None      # 建完直接授权给这些人（uid 列表）
+    grant_role: str | None = 'editor'    # editor / viewer
 
 
 def _key(tid):
@@ -136,10 +138,27 @@ def create_replica(tid: int, req: ReplicaReq):
                           'at': time.strftime('%Y-%m-%d %H:%M')})
     kb_sync.invalidate_configs()
     job = kb_sync.start_full(sid)
+
+    # 建副本时直接授权给指定的人（“一张表开多个副本、各给不同的人用”就是这个用）
+    granted = 0
+    role = 'viewer' if str(req.grant_role or '').lower() == 'viewer' else 'editor'
+    for raw in (req.grant_users or [])[:50]:
+        try:
+            uid = int(raw)
+        except Exception:
+            continue
+        u = q("SELECT id FROM kb_user WHERE id=%s AND status=1", (uid,), one=True)
+        if not u:
+            continue
+        ex("INSERT INTO kb_perm(user_id,scope_type,scope_key,role) VALUES(%s,'table',%s,%s) "
+           "ON DUPLICATE KEY UPDATE role=VALUES(role)", (uid, str(new_id), role))
+        granted += 1
+    if granted:
+        clear_perm_cache()
     audit(tid, None, 'replica_create', {'replica_tid': new_id, 'name': name})
     audit(new_id, None, 'replica_create', {'master_tid': tid, 'master_name': src.get('name') or ''})
     clear_perm_cache()
-    return {'ok': True, 'id': new_id, 'sync_id': sid, 'job': job}
+    return {'ok': True, 'id': new_id, 'sync_id': sid, 'job': job, 'granted': granted}
 
 
 @router.get("/api/tables/{tid}/replica")
