@@ -474,6 +474,7 @@ function buildCondPop(pop,k,c,isNum,onBack){
   pop.querySelector('[data-act="apply"]').onclick=function(){ apply.apply(this, arguments); if (typeof pushSharedFilter==='function') pushSharedFilter(true); };
   pop.querySelector('[data-act="clear"]').onclick=function(){
     delete state.filters[k]; state.page=1; closeFilterPop(); loadRows(); updateFunnels();
+    if (typeof pushSharedFilter==='function') pushSharedFilter(true);
   };
   v1.focus();
 }

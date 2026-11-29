@@ -416,13 +416,10 @@ function openSheet(tid, keepState) {
     state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = '';
   }
   // 表级共享筛选优先（所有人看到同一套）→ 再退到“固定视图”→ 再退到本机记住的这张表筛选
-  var _sf = (META.tables.filter(function (x) { return x.id === tid; })[0] || {}).shared_filter;
-  if (_sf && _sf.filters !== undefined) {
-    // 深拷贝：以前直接引用 META 里那份对象，用户删条件会就地改脏缓存
-    state.filters = _sf.filters ? JSON.parse(JSON.stringify(_sf.filters)) : Object.create(null);
-    state.sort = _sf.sort || ''; state.dir = _sf.dir || 1; state.kw = _sf.kw || ''; state.page = 1;
-    var _kw = $('kw'); if (_kw) _kw.value = state.kw;
-  } else if (!applyPinnedFilter(tid)) recallTableFilters(tid);
+  // 与 boot 的原地刷新共用同一个函数，优先级不会再分叉（以前两处各写一份）
+  if (!applySharedFilter(tid)) {
+    if (!applyPinnedFilter(tid)) recallTableFilters(tid);
+  }
   var t = META.tables.find(function (x) { return x.id === tid; });
   // 定位所属项目（侧栏按项目过滤）
   curProject = PROJECTS.find(function (p) {
@@ -467,18 +464,6 @@ function syncFilterBtn(t) {
 }
 
 
-
-/* 筛选变化时自动同步给所有人：用“签名比对”避免打开页面时把旧状态写回去 */
-var _lastFilterSig = {};
-function maybePushSharedFilter() {
-  var t = (typeof curTable === 'function') ? curTable() : null;
-  if (!t) return;
-  var sig = JSON.stringify(state.filters || {}) + '|' + (state.sort || '') + '|' + (state.dir || 1);
-  var prev = _lastFilterSig[t.id];
-  _lastFilterSig[t.id] = sig;
-  if (prev === undefined || prev === sig) return;   // 首次打开 / 没变化：不推
-  pushSharedFilter(true);
-}
 
 /* 把当前筛选写进“表级共享筛选”（谁改就改所有人） */
 function pushSharedFilter(silent) {
