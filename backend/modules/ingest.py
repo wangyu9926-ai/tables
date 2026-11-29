@@ -37,6 +37,10 @@ def api_insert(request: Request, tid: int, req: ApiInsertReq, x_kb_token: str = 
     for i, item in enumerate(items):
         if not isinstance(item, dict):
             raise HTTPException(400, f'第 {i + 1} 行不是对象')
+        # 兼容两种行形状：单行接口是 {"data":{...}}，很多人写批量时也照着套一层；
+        # rows 里只要这一项只有 data 且 data 是对象，就按“带壳”的解出来，免得莫名报必填缺失
+        if isinstance(item.get('data'), dict) and len(item) == 1:
+            item = item['data']
         clean = {}
         for k, v in item.items():
             c = bykey.get(k) or bylabel.get(k)
