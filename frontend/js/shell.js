@@ -113,11 +113,20 @@ function restoreView() {
     state.sort = v.sort || '';
     state.dir = v.dir || 1;
     state.filters = v.filters || {};
-    // 恢复时丢掉已不存在的列的筛选，避免把整表筛没
-    if (t0 && typeof state.filters === 'object') {
+    // 恢复时丢掉已不存在的列的筛选，避免把整表筛没。
+    // 高级筛选是 {logic, conds:[...]}，不能按“列名当键”去删——那样会把 logic/conds 一起删掉，
+    // 表现就是“刷新一次筛选就没了”（这是真凶）
+    if (t0 && state.filters && typeof state.filters === 'object') {
       var ks = Object.create(null);
       (t0.columns || []).forEach(function (c) { ks[c.key] = 1; });
-      Object.keys(state.filters).forEach(function (k) { if (!ks[k]) delete state.filters[k]; });
+      if (Array.isArray(state.filters.conds)) {
+        state.filters.conds = state.filters.conds.filter(function (c) {
+          return !c || !c.key || ks[c.key];
+        });
+        if (!state.filters.conds.length) state.filters = Object.create(null);
+      } else {
+        Object.keys(state.filters).forEach(function (k) { if (!ks[k]) delete state.filters[k]; });
+      }
     }
     openSheet(v.tid, true);
     var kwEl = $('kw'); if (kwEl) kwEl.value = state.kw;
