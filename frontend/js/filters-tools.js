@@ -59,17 +59,20 @@ function openFilterPop(k,btn){
         if(!state.filters[k].length) delete state.filters[k];
         cb.checked = i===-1;
         state.page=1; loadRows(); updateFunnels();
+        if (typeof pushSharedFilter==='function') pushSharedFilter(true);
       };
     });
     pop.querySelector('[data-act="clear"]').onclick=function(){
       delete state.filters[k]; state.page=1;
       pop.querySelectorAll('.fp-opt input').forEach(function(c){c.checked=false;});
       loadRows(); updateFunnels();
+      if (typeof pushSharedFilter==='function') pushSharedFilter(true);
     };
     pop.querySelector('[data-act="all"]').onclick=function(){
       state.filters[k]=Object.keys(FACETS[k]||{}); state.page=1;
       pop.querySelectorAll('.fp-opt input').forEach(function(c){c.checked=true;});
       loadRows(); updateFunnels();
+      if (typeof pushSharedFilter==='function') pushSharedFilter(true);
     };
     var condLink=pop.querySelector('[data-act="cond"]');
     if(condLink) condLink.onclick=function(e){
@@ -408,7 +411,13 @@ function openAdvancedFilter(seedKey){
       root.querySelector('#adv-cancel').onclick=function(){ closeModal(); };
       root.querySelector('#adv-clear').onclick=function(){
         state.filters=Object.create(null); state.page=1; closeModal();
-        renderHead(); loadRows(); updateViewChrome(); toast('已清除筛选');
+        renderHead(); loadRows(); updateViewChrome();
+        var _t = curTable();
+        if (_t) {
+          api('/api/tables/' + _t.id + '/shared-filter', 'DELETE')
+            .then(function () { refreshMeta(); toast('已清除筛选（所有人恢复全量）'); })
+            .catch(function () { toast('已清除本机筛选'); });
+        } else { toast('已清除筛选'); }
       };
       root.querySelector('#adv-ok').onclick=function(){
         var list=collect();
@@ -516,10 +525,12 @@ function buildDatePop(pop,k){
     else if(q==='最近 7 天'||q==='最近 30 天'){f=isoDate(-(parseInt(q.replace(/\D/g,''))-1));t2=isoDate();}
     else {tmpF=tmpT='';picking='start';}
     if(q!=='全部'){tmpF=f;tmpT=t2;picking='start';} aq=q;draw();};});
-  pop.querySelector('[data-act="clear"]').onclick=function(){delete state.filters[k];state.page=1;closeFilterPop();renderHead();loadRows();};
+  pop.querySelector('[data-act="clear"]').onclick=function(){delete state.filters[k];state.page=1;closeFilterPop();renderHead();loadRows();
+    if (typeof pushSharedFilter==='function') pushSharedFilter(true);};
   pop.querySelector('[data-act="ok"]').onclick=function(){
     if(tmpF||tmpT)state.filters[k]={from:tmpF,to:tmpT};else delete state.filters[k];
-    state.page=1;closeFilterPop();renderHead();loadRows();};
+    state.page=1;closeFilterPop();renderHead();loadRows();
+    if (typeof pushSharedFilter==='function') pushSharedFilter(true);};
   draw();
 }
 if(!window.__outside){window.__outside=true;document.addEventListener('click',function(e){if(openFilter&&!e.target.closest('.f-pop')&&!e.target.closest('.th-f'))closeFilterPop();});

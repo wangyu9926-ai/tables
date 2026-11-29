@@ -269,7 +269,11 @@ function renderHead(){
     e.stopPropagation(); var k=f.getAttribute('data-c');
     if(openFilter===k) closeFilterPop(); else { closeFilterPop(); openFilterPop(k,f); }
   };});
-    var cf=$('clear-filters'); if(cf) cf.onclick=function(e){ e.stopPropagation(); state.filters=Object.create(null);state.page=1;closeFilterPop();renderHead();loadRows();updateViewChrome(); };
+    var cf=$('clear-filters'); if(cf) cf.onclick=function(e){
+      e.stopPropagation(); state.filters=Object.create(null); state.page=1; closeFilterPop(); renderHead(); loadRows(); updateViewChrome();
+      var _t=(typeof curTable==='function')?curTable():null;
+      if(_t){ api('/api/tables/'+_t.id+'/shared-filter','DELETE').then(function(){ refreshMeta(); }).catch(function(){}); }
+    };
   bindColResize();
 }
 function bindColResize(){

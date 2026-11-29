@@ -162,9 +162,13 @@ async function boot() {
     if (META.tables.some(function (x) { return x.id === state.tid; })) {
       $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
       syncFilterBtn((typeof curTable === 'function') ? curTable() : null);
-      // 本地缓存的 meta 可能是旧的（还没有 default_view）：拿到最新 meta 后再套一次固定筛选，
-      // 这是"刷新一次筛选就掉"的根因
-      applyPinnedFilter(state.tid);
+      // 拿到最新 meta 后再套一次：共享筛选优先，其次才是指定的默认视图
+      // （以前只套 pinned，pinned 会把 shared 盖掉 —— 这是“Ctrl+F5 偶尔掉”的剩余成因）
+      if (typeof applySharedFilter === 'function') {
+        if (!applySharedFilter(state.tid)) applyPinnedFilter(state.tid);
+      } else {
+        applyPinnedFilter(state.tid);
+      }
       renderSidebar(); renderSheetBar(); renderHead(); loadRows();
     } else { goHomeProjects(); }
   } else if ($('analysis-view').classList.contains('on')) {
@@ -414,7 +418,8 @@ function openSheet(tid, keepState) {
   // 表级共享筛选优先（所有人看到同一套）→ 再退到“固定视图”→ 再退到本机记住的这张表筛选
   var _sf = (META.tables.filter(function (x) { return x.id === tid; })[0] || {}).shared_filter;
   if (_sf && _sf.filters !== undefined) {
-    state.filters = (_sf.filters && typeof _sf.filters === 'object') ? _sf.filters : Object.create(null);
+    // 深拷贝：以前直接引用 META 里那份对象，用户删条件会就地改脏缓存
+    state.filters = _sf.filters ? JSON.parse(JSON.stringify(_sf.filters)) : Object.create(null);
     state.sort = _sf.sort || ''; state.dir = _sf.dir || 1; state.kw = _sf.kw || ''; state.page = 1;
     var _kw = $('kw'); if (_kw) _kw.value = state.kw;
   } else if (!applyPinnedFilter(tid)) recallTableFilters(tid);
@@ -509,6 +514,17 @@ function recallTableFilters(tid) {
   state.dir = v.dir || 1;
   state.kw = v.kw || '';
   state.page = 1;
+  var kw = $('kw'); if (kw) kw.value = state.kw;
+  return true;
+}
+
+/* 套用表级共享筛选（所有人一致）；没有则返回 false */
+function applySharedFilter(tid) {
+  var t = (META && META.tables || []).filter(function (x) { return x.id === tid; })[0];
+  var sf = t && t.shared_filter;
+  if (!sf || sf.filters === undefined) return false;
+  state.filters = sf.filters ? JSON.parse(JSON.stringify(sf.filters)) : Object.create(null);
+  state.sort = sf.sort || ''; state.dir = sf.dir || 1; state.kw = sf.kw || ''; state.page = 1;
   var kw = $('kw'); if (kw) kw.value = state.kw;
   return true;
 }
