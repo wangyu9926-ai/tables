@@ -737,11 +737,10 @@ function renderSheetBar() {
     el.onclick = function () {
       if (el.querySelector('input')) return;       // 编辑中不切表
       var id=+el.getAttribute('data-id'); if(id===state.tid) return;
-      state.tid=id; state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null);
-      closeFilterPop(); $('kw').value='';
-      var tt=META.tables.find(function(x){return x.id===id;});
-      setTvName(tt, tt ? curGroupName(tt)+' · '+(tt.name.split('·')[1]||tt.name) : '');
-      renderSheetBar(); renderHead(); loadRows();
+      closeFilterPop();
+      // 走统一入口：里面会套用这张表的共享筛选（以前这里手动清空 + 直接 loadRows，
+      // 既不套筛选，还会把“空筛选”当成变更推给所有人，把共享筛选冲掉）
+      openSheet(id);
     };
     el.ondblclick = function () { startRenameTab(el); };
   });

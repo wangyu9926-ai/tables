@@ -462,7 +462,7 @@ function buildCondPop(pop,k,c,isNum,onBack){
     else { if(a===''){ delete state.filters[k]; } else state.filters[k]={op:op,value:a}; }
     state.page=1; closeFilterPop(); loadRows(); updateFunnels();
   }
-  pop.querySelector('[data-act="apply"]').onclick=apply;
+  pop.querySelector('[data-act="apply"]').onclick=function(){ apply.apply(this, arguments); if (typeof pushSharedFilter==='function') pushSharedFilter(true); };
   pop.querySelector('[data-act="clear"]').onclick=function(){
     delete state.filters[k]; state.page=1; closeFilterPop(); loadRows(); updateFunnels();
   };

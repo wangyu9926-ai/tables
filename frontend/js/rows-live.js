@@ -288,7 +288,8 @@ function renderRows(d) {
   updateFunnels(); bindCells();
   saveView();   // 搜索/筛选/翻页/排序变化都随刷刷新回到原位
   if (typeof rememberTableFilters === 'function') rememberTableFilters(state.tid);   // 每张表各记一份筛选，切表/刷新都回到这张表自己的条件
-  if (typeof maybePushSharedFilter === 'function') maybePushSharedFilter();            // 筛选变了就同步给所有人（表级共享）
+  // 注意：这里**不能**自动推送共享筛选——切表/加行/重置等操作也会渲染，会把空筛选推给所有人。
+  // 共享筛选只在用户“应用筛选”时显式推送（filters-tools.js 里）。
 }
 
 async function loadRows() {
