@@ -281,12 +281,17 @@ def _rename_refs(tid, old_label, new_label):
 
 
 def _sync_mapping(tid):
-    """让相关同步规则的 mapping 跟当前列结构对齐（新增可同步列自动加入，删列自动移除）"""
+    """让相关同步规则的 mapping 跟当前列结构对齐（新增可同步列自动加入，删列自动移除）。
+
+    返回「有新列加入映射」的 sync_id：调用方据此触发一次后台全量对账
+    （start_full 会复用已在跑/排队的任务，连续加列不会堆任务）。
+    """
     info = replica_info(tid)
     if info and info.get('sync_id'):
         rules = [info]
     else:
         rules = [d for d in _all_replicas().values() if int(d.get('master_tid') or 0) == int(tid)]
+    backfill = []
     for d in rules:
         rule = q("SELECT id,target_tid,source_tid,mapping FROM kb_sync WHERE id=%s",
                  (d.get('sync_id'),), one=True) if d.get('sync_id') else None
@@ -300,16 +305,22 @@ def _sync_mapping(tid):
                 mp = {}
         if not isinstance(mp, dict):
             mp = {}
-        tcols = {c['key']: c for c in _table_columns(int(rule['target_tid']), include_hidden=True)}
-        scols = {c['key']: c for c in _table_columns(int(rule['source_tid']), include_hidden=True)}
+        # 列结构直接查库：_table_columns 会优先读 _META 快照，而加列时 mirror_column 在
+        # 请求内、缓存失效中间件还没跑，快照里看不到刚插入的列
+        tcols = {c['key']: c for c in columns(int(rule['target_tid']), include_hidden=True)}
+        scols = {c['key']: c for c in columns(int(rule['source_tid']), include_hidden=True)}
         clean = {tk: sk for tk, sk in mp.items()
                  if tk in tcols and (sk in scols or sk == kb_sync.SRC_TABLE_NAME)}
         for tk, tc in tcols.items():
             if tc['type'] in _SYNCABLE and tc['key'] in scols and tk not in clean:
                 clean[tk] = tc['key']
+        added = any(tk not in mp for tk in clean)
         if clean != mp:
             ex("UPDATE kb_sync SET mapping=%s WHERE id=%s", (jdump(clean), rule['id']))
             kb_sync.invalidate_configs()
+        if added:
+            backfill.append(int(rule['id']))
+    return backfill
 
 
 def mirror_column(tid, op, key, old_label=None):
@@ -338,10 +349,17 @@ def mirror_column(tid, op, key, old_label=None):
                 _rename_refs(o, old_label, d['label'])
             _upsert_col(o, d)
             n += 1
+    backfill = []
     try:
-        _sync_mapping(tid)
+        backfill = _sync_mapping(tid) or []
     except Exception as e:
         print(f'[replica] sync mapping failed: {e!r}', flush=True)
+    if op != 'delete':
+        for sid in backfill:
+            try:
+                kb_sync.start_full(sid)       # 新列加入映射：后台对账补历史值；已有任务会复用
+            except Exception as e:
+                print(f'[replica] backfill start failed: {e!r}', flush=True)
     for o in others:
         try:
             invalidate_xt_table(o)
