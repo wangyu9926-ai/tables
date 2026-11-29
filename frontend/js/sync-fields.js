@@ -488,7 +488,7 @@ function openCreateReplica() {
     + '<div id="rep-users" style="max-height:180px;overflow:auto;border:1px solid var(--border);'
     + 'border-radius:8px;padding:6px 8px;font-size:var(--fs-md)">加载中…</div>'
     + '<div style="margin-top:8px;font-size:var(--fs-md);color:var(--text-2)">授权级别：'
-    + '<select id="rep-role" data-native="1" style="height:30px;border:1px solid var(--border);border-radius:6px">'
+    + '<select id="rep-role" style="height:30px;border:1px solid var(--border);border-radius:6px">'
     + '<option value="editor">可编辑（改的值同步回主表）</option>'
     + '<option value="viewer">只读</option></select></div>',
     '<button class="btn" id="rep-cancel">取消</button><button class="btn btn-primary" id="rep-ok">建立</button>',

@@ -187,12 +187,12 @@ function openAdvancedFilter(seedKey){
         if(!ops.some(function(o){return o[0]===c.op;})) c.op=ops[0][0];
         return '<div class="adv-cond" data-i="'+i+'" data-gi="'+gi+'" draggable="true">'
           + (i===0 ? '<span class="adv-logic-ph"></span>'
-                   : '<select class="adv-lg" data-native="1"><option value="and"'+(c.logic==='and'?' selected':'')+'>且</option>'
+                   : '<select class="adv-lg"><option value="and"'+(c.logic==='and'?' selected':'')+'>且</option>'
                      + '<option value="or"'+(c.logic==='or'?' selected':'')+'>或</option></select>')
-          + '<select class="adv-f" data-native="1">'+cols.map(function(x){
+          + '<select class="adv-f">'+cols.map(function(x){
               return '<option value="'+esc(x.key)+'"'+(x.key===col.key?' selected':'')+'>'+esc(x.label)+(x.hidden?'（隐藏）':'')+'</option>';
             }).join('')+'</select>'
-          + '<select class="adv-op" data-native="1">'+ops.map(function(o){
+          + '<select class="adv-op">'+ops.map(function(o){
               return '<option value="'+o[0]+'"'+(o[0]===c.op?' selected':'')+'>'+o[1]+'</option>';
             }).join('')+'</select>'
           + valueHtml(c, i, gi)
@@ -202,11 +202,11 @@ function openAdvancedFilter(seedKey){
       function groupHtml(g, gi){
         return '<div class="adv-group" data-gi="'+gi+'">'
           + '<div class="adv-group-head">'
-          + '<select class="adv-lg" data-native="1" data-gjoin="'+gi+'">'
+          + '<select class="adv-lg" data-gjoin="'+gi+'">'
           + '<option value="and"'+(g.join!=='or'?' selected':'')+'>且</option>'
           + '<option value="or"'+(g.join==='or'?' selected':'')+'>或</option></select>'
           + '<span class="adv-group-t">条件组</span>'
-          + '<label class="adv-group-lg">组内：<select class="adv-lg" data-native="1" data-glogic="'+gi+'">'
+          + '<label class="adv-group-lg">组内：<select class="adv-lg" data-glogic="'+gi+'">'
           + '<option value="and"'+(g.logic==='and'?' selected':'')+'>全部满足（且）</option>'
           + '<option value="or"'+(g.logic==='or'?' selected':'')+'>任一满足（或）</option></select></label>'
           + '<button type="button" class="adv-del adv-group-del" data-gdel="'+gi+'" title="删除这个条件组">✕</button></div>'
@@ -221,6 +221,7 @@ function openAdvancedFilter(seedKey){
           return advIsGroup(it) ? groupHtml(it, i) : rowHtml(it, i, -1);
         }).join('');
         bind();
+        enhanceSelects(wrap);     // 用应用统一的自定义下拉，不用浏览器原生 select
       }
       function itemAt(gi, i){ return gi>=0 ? ADV.conds[gi].conds[i] : ADV.conds[i]; }
 

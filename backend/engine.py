@@ -1209,11 +1209,22 @@ def eval_formula(expr, row, project=None):
 
 
 def compute_formulas(row, cols, project=None):
-    """按列顺序依次计算 formula 列（后列可引用前列结果），结果合并进行数据。"""
+    """按列顺序依次计算 formula 列（后列可引用前列结果），结果合并进行数据。
+
+    行数据是按「列 key」存的，而公式里用户看到、写的是「列名」；两者在中文列上通常相同，
+    但列改名后 key 不变（例如 key=数量、label=件数），公式里写 {件数} 就会取不到值。
+    这里把 label 也别名进求值环境，两种写法都能算对。
+    """
     out = dict(row)
+    aliases = {c['label']: c['key'] for c in cols if c.get('label') and c['label'] != c['key']}
     for c in cols:
         if c['type'] == 'formula':
-            out[c['key']] = eval_formula(c['expr'], out, project)
+            env = out
+            if aliases:
+                env = dict(out)
+                for lab, key in aliases.items():
+                    env[lab] = out.get(key)
+            out[c['key']] = eval_formula(c['expr'], env, project)
     return out
 
 

@@ -14,7 +14,23 @@ class ColumnReq(BaseModel):
     expr: str | None = None
     width: int | None = None
     sort: int | None = None
-    # 改列时“传了才改”：不传就不动原有的列宽 / 必填 / 隐藏
+    required: bool | None = None
+    hidden: bool | None = None
+
+
+class ColumnPatch(BaseModel):
+    """改列：每个字段都是“传了才改”。
+
+    不能复用 ColumnReq —— 它的 type 默认 'text'，前端只改列名时也会带上默认值，
+    结果把数字列 / 日期列悄悄改成文本列（历史 bug：改名顺手把整列类型洗了）。
+    """
+    label: str | None = None
+    type: str | None = None
+    options: list | None = None
+    option_colors: dict | None = None
+    expr: str | None = None
+    width: int | None = None
+    sort: int | None = None
     required: bool | None = None
     hidden: bool | None = None
 
@@ -53,10 +69,15 @@ def add_column(tid: int, req: ColumnReq):
              (tid, key, label, t, _jdump_col(req.options), _jdump_col(req.option_colors), expr, _col_width(req.width),
               sort, 1 if req.required else 0, 1 if req.hidden else 0))
     audit(tid, None, 'create_column', {'label': label, 'type': t, 'expr': expr})
+    try:
+        from backend.modules import replicas as _kb_replicas
+        _kb_replicas.mirror_column(tid, 'upsert', key)
+    except Exception as e:
+        print(f'[replica] mirror column failed: {e!r}', flush=True)
     return {'ok': True, 'id': cid, 'key': key}
 
 @router.patch("/api/tables/{tid}/columns/{cid}")
-def update_column(tid: int, cid: int, req: ColumnReq):
+def update_column(tid: int, cid: int, req: ColumnPatch):
     _need_fields(tid)
     tbl = _need(tid)
     col = q("SELECT * FROM kb_column WHERE id=%s AND table_id=%s AND deleted=0", (cid, tid), one=True)
@@ -99,6 +120,14 @@ def update_column(tid: int, cid: int, req: ColumnReq):
     args += [cid, tid]
     ex(f"UPDATE kb_column SET {','.join(sets)} WHERE id=%s AND table_id=%s", tuple(args))
     audit(tid, None, 'update_column', {'col': col['label'], **detail})
+    try:
+        from backend.modules import replicas as _kb_replicas
+        # 改列名：先把自己这张表里的 {旧列名} 引用换掉（以前只换了副本那边，主表自己的公式还指着旧名字 -> 直接失效）
+        if detail.get('label'):
+            _kb_replicas._rename_refs(tid, col['label'], req.label.strip())
+        _kb_replicas.mirror_column(tid, 'upsert', col['key'], old_label=col['label'])
+    except Exception as e:
+        print(f'[replica] mirror column failed: {e!r}', flush=True)
     return {'ok': True}
 
 @router.delete("/api/tables/{tid}/columns/{cid}")
@@ -119,6 +148,11 @@ def delete_column(tid: int, cid: int):
        "WHERE table_id=%s AND deleted=0 AND JSON_CONTAINS_PATH(data, 'one', %s)",
        (path, tid, path))
     audit(tid, None, 'delete_column', {'label': col['label']})
+    try:
+        from backend.modules import replicas as _kb_replicas
+        _kb_replicas.mirror_column(tid, 'delete', col['key'])
+    except Exception as e:
+        print(f'[replica] mirror column failed: {e!r}', flush=True)
     return {'ok': True}
 
 class SortColsReq(BaseModel):
@@ -135,4 +169,9 @@ def sort_columns(tid: int, req: SortColsReq):
         ex("UPDATE kb_column SET sort=%s,hidden=%s WHERE id=%s AND table_id=%s",
            (i, 1 if cid in hid else 0, cid, tid))
     audit(tid, None, 'sort_columns', {'order': order, 'hidden': list(hid)})
+    try:
+        from backend.modules import replicas as _kb_replicas
+        _kb_replicas.mirror_column_order(tid)
+    except Exception as e:
+        print(f'[replica] mirror column failed: {e!r}', flush=True)
     return {'ok': True}

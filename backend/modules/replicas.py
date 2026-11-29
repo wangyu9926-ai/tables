@@ -208,3 +208,144 @@ def release_replica(tid: int):
     _drop_replica(tid)
     audit(tid, None, 'replica_release', {'master_tid': info.get('master_tid'), 'sync_id': sid})
     return {'ok': True, 'released': True, 'name': t.get('name') or ''}
+
+
+# ---------------- 结构同步（副本就是主表的分支：两边加/改/删列都跟着） ----------------
+
+def _family(tid):
+    """(主表 tid, 同一家族里其它表的 tid 列表)"""
+    tid = int(tid)
+    info = replica_info(tid)
+    reps = _all_replicas()
+    if info and info.get('master_tid'):
+        m = int(info['master_tid'])
+        others = [m] + [int(r) for r, d in reps.items()
+                        if int(d.get('master_tid') or 0) == m and int(r) != tid]
+        return m, sorted({x for x in others if x != tid})
+    return tid, sorted({int(r) for r, d in reps.items() if int(d.get('master_tid') or 0) == tid})
+
+
+def _col_def(tid, key):
+    return q("SELECT `key`,label,type,options,option_colors,expr,width,sort,required,hidden "
+             "FROM kb_column WHERE table_id=%s AND `key`=%s AND deleted=0", (tid, key), one=True)
+
+
+def _upsert_col(tid, d):
+    row = q("SELECT id FROM kb_column WHERE table_id=%s AND `key`=%s", (tid, d['key']), one=True)
+    if row:
+        ex("UPDATE kb_column SET deleted=0,label=%s,type=%s,options=%s,option_colors=%s,expr=%s,"
+           "width=%s,sort=%s,required=%s,hidden=%s WHERE id=%s",
+           (d['label'], d['type'], d['options'], d['option_colors'], d['expr'], d['width'],
+            d['sort'], d['required'], d['hidden'], row['id']))
+        return 'updated'
+    ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,"
+       "required,hidden) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+       (tid, d['key'], d['label'], d['type'], d['options'], d['option_colors'], d['expr'],
+        d['width'], d['sort'], d['required'], d['hidden']))
+    return 'created'
+
+
+def _rename_refs(tid, old_label, new_label):
+    """列改名后，把镜像表里公式中的 {旧列名} 换成 {新列名}，别让公式失效"""
+    if not old_label or old_label == new_label:
+        return 0
+    n = 0
+    for r in q("SELECT id,expr FROM kb_column WHERE table_id=%s AND type='formula' "
+               "AND deleted=0 AND expr IS NOT NULL", (tid,)):
+        e = r['expr'] or ''
+        if ('{' + old_label + '}') in e:
+            ex("UPDATE kb_column SET expr=%s WHERE id=%s",
+               (e.replace('{' + old_label + '}', '{' + new_label + '}'), r['id']))
+            n += 1
+    return n
+
+
+def _sync_mapping(tid):
+    """让相关同步规则的 mapping 跟当前列结构对齐（新增可同步列自动加入，删列自动移除）"""
+    info = replica_info(tid)
+    if info and info.get('sync_id'):
+        rules = [info]
+    else:
+        rules = [d for d in _all_replicas().values() if int(d.get('master_tid') or 0) == int(tid)]
+    for d in rules:
+        rule = q("SELECT id,target_tid,source_tid,mapping FROM kb_sync WHERE id=%s",
+                 (d.get('sync_id'),), one=True) if d.get('sync_id') else None
+        if not rule:
+            continue
+        mp = rule['mapping']
+        if isinstance(mp, str):
+            try:
+                mp = json.loads(mp)
+            except Exception:
+                mp = {}
+        if not isinstance(mp, dict):
+            mp = {}
+        tcols = {c['key']: c for c in _table_columns(int(rule['target_tid']), include_hidden=True)}
+        scols = {c['key']: c for c in _table_columns(int(rule['source_tid']), include_hidden=True)}
+        clean = {tk: sk for tk, sk in mp.items()
+                 if tk in tcols and (sk in scols or sk == kb_sync.SRC_TABLE_NAME)}
+        for tk, tc in tcols.items():
+            if tc['type'] in _SYNCABLE and tc['key'] in scols and tk not in clean:
+                clean[tk] = tc['key']
+        if clean != mp:
+            ex("UPDATE kb_sync SET mapping=%s WHERE id=%s", (jdump(clean), rule['id']))
+            kb_sync.invalidate_configs()
+
+
+def mirror_column(tid, op, key, old_label=None):
+    """列结构变动同步：op=upsert（新增或修改）/ delete。
+
+    副本就是主表的分支：任何一边加列、改列（名称/类型/选项/公式/必填/宽度）、删列，
+    其它同家族的表都跟着变；同步规则的 mapping 也一起对齐。
+    """
+    _master, others = _family(tid)
+    if not others:
+        return 0
+    n = 0
+    if op == 'delete':
+        for o in others:
+            row = q("SELECT id FROM kb_column WHERE table_id=%s AND `key`=%s AND deleted=0",
+                    (o, key), one=True)
+            if row:
+                ex("UPDATE kb_column SET deleted=1 WHERE id=%s", (row['id'],))
+                n += 1
+    else:
+        d = _col_def(tid, key)
+        if not d:
+            return 0
+        for o in others:
+            if old_label:
+                _rename_refs(o, old_label, d['label'])
+            _upsert_col(o, d)
+            n += 1
+    try:
+        _sync_mapping(tid)
+    except Exception as e:
+        print(f'[replica] sync mapping failed: {e!r}', flush=True)
+    for o in others:
+        try:
+            invalidate_xt_table(o)
+        except Exception:
+            pass
+    try:
+        invalidate_xt_table(tid)
+    except Exception:
+        pass
+    return n
+
+
+def mirror_column_order(tid):
+    """列顺序 / 隐藏状态同步"""
+    _master, others = _family(tid)
+    if not others:
+        return 0
+    src = {r['key']: (int(r['sort']), int(r['hidden']))
+           for r in q("SELECT `key`,sort,hidden FROM kb_column WHERE table_id=%s AND deleted=0", (tid,))}
+    n = 0
+    for o in others:
+        for r in q("SELECT id,`key` FROM kb_column WHERE table_id=%s AND deleted=0", (o,)):
+            if r['key'] in src:
+                s, h = src[r['key']]
+                ex("UPDATE kb_column SET sort=%s,hidden=%s WHERE id=%s", (s, h, r['id']))
+                n += 1
+    return n

@@ -24,7 +24,11 @@ def formula_eval(req: ExprReq):
     ok, msg = validate_expr(req.expr, known, project, xt_check=_xt_check_for(project))
     if not ok:
         return {'ok': False, 'error': msg}
-    return {'ok': True, 'value': eval_formula(req.expr, req.row or {}, project)}
+    row = dict(req.row or {})
+    for c in columns(req.tid):                      # 列名也能当引用用（改名后 key 不变）
+        if c['label'] != c['key']:
+            row.setdefault(c['label'], row.get(c['key']))
+    return {'ok': True, 'value': eval_formula(req.expr, row, project)}
 
 @router.get("/api/tables/{tid}/audit")
 def history(tid: int, limit: int = 100):
