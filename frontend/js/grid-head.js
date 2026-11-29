@@ -41,6 +41,10 @@ function resetView(){
   var kw=$('kw'); if(kw) kw.value='';
   renderHead(); loadRows(); updateViewChrome();
   if (typeof rememberTableFilters === 'function') rememberTableFilters(state.tid);
+  var _t = (typeof curTable === 'function') ? curTable() : null;
+  if (_t) {
+    api('/api/tables/' + _t.id + '/shared-filter', 'DELETE').then(function () { refreshMeta(); }).catch(function () {});
+  }
   toast('已恢复默认视图：搜索、筛选、排序都清掉了');
 }
 

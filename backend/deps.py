@@ -559,6 +559,17 @@ def _build_meta():
             continue
         if isinstance(_d, dict) and _d.get('master_tid'):
             replica_of[_tid] = int(_d['master_tid'])
+    # 表级“共享筛选”：谁设的算谁的，之后所有人打开都按它显示，直到下一个人改
+    shared_filters = {}
+    for r in q("SELECT k,v FROM kb_setting WHERE k LIKE 'tblfilter:%%'"):
+        try:
+            _tid2 = int(str(r['k']).split(':', 1)[1])
+            _d2 = json.loads(r['v'])
+        except Exception:
+            continue
+        if isinstance(_d2, dict):
+            shared_filters[_tid2] = _d2
+
     # 每张表被“固定”的默认视图（筛选/排序随表打开就生效）
     pins = {}
     for r in q("SELECT k,v FROM kb_setting WHERE k LIKE 'view_default:%%'"):
@@ -590,7 +601,9 @@ def _build_meta():
             # 这张表是副本时给出主表 id（0/None 表示是普通表或主表）
             'replica_of': replica_of.get(t['id']),
             # 这张表被固定的默认视图（没有就是 None）
-            'default_view': views.get(t['id'])} for t in tables]
+            'default_view': views.get(t['id']),
+            # 表级共享筛选（所有人看到同一套）；没有就是 None
+            'shared_filter': shared_filters.get(t['id'])} for t in tables]
     prjs = [{'name': r['name'], 'icon': r['icon'], 'sort': r['sort']}
             for r in q("SELECT name,icon,sort FROM kb_project WHERE deleted=0 ORDER BY sort,name")]
     known = {p['name'] for p in prjs}

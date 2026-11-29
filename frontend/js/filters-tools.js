@@ -151,9 +151,6 @@ function openAdvancedFilter(seedKey){
       body.innerHTML='<div id="adv-conds"></div>'
         + '<div class="adv-add-row"><button type="button" class="adv-add" id="adv-add">＋ 添加条件</button>'
         + '<button type="button" class="adv-add" id="adv-add-group">＋ 添加筛选条件组</button></div>'
-        + '<div class="adv-scope">应用范围：'
-        + '<label><input type="radio" name="adv-scope" value="me" checked> 仅自己</label>'
-        + '<label><input type="radio" name="adv-scope" value="all"> 所有人（存成团队视图，别人在「视图」里能选到）</label></div>'
         + '<div class="adv-hint">· 每一行前面的「且 / 或」决定它和上面结果的关系（第一行不用选）。<br>'
         + '· 条件组内部有自己的且/或，整体作为一个条件参与外层。<br>'
         + '· 值可以点开列表搜索，选中的值按列的颜色显示成标签。'
@@ -417,29 +414,16 @@ function openAdvancedFilter(seedKey){
         var list=collect();
         if(!list.length){ state.filters=Object.create(null); }
         else { state.filters={logic:'and', conds:list}; }
-        var scopeEl = body.querySelector('input[name=adv-scope]:checked');
-        var forAll = scopeEl && scopeEl.value === 'all';
         state.page=1; closeModal(); renderHead(); loadRows(); updateViewChrome();
-        if (typeof rememberTableFilters === 'function') rememberTableFilters(state.tid);
-        toast(list.length ? ('高级筛选：'+list.length+' 个条件') : '条件都是空的，已清除筛选');
-        if (forAll && list.length) {
-          var t = curTable();
-          if (!t) return;
-          var d = new Date();
-          var nm = '团队筛选 ' + (d.getMonth()+1) + '-' + d.getDate() + ' ' +
-                   ('0'+d.getHours()).slice(-2) + ':' + ('0'+d.getMinutes()).slice(-2);
-          api('/api/tables/' + t.id + '/views', 'POST', {
-            name: nm, shared: true,
-            config: { kw: state.kw || '', sort: state.sort || '', dir: state.dir || 1,
-                      filters: state.filters || {}, page: 1 }
-          }).then(function (r) {
-            var vid = r && r.id;
-            if (!vid) { toast('已存为团队视图「' + nm + '」'); return; }
-            api('/api/tables/' + t.id + '/views/' + vid + '/pin', 'POST', {}).then(function () {
-              refreshMeta();
-              toast('已固定：所有人打开这张表都按这个筛选显示');
-            }).catch(function (e) { toast('已存为团队视图「' + nm + '」（固定失败：' + e.message + '）'); });
-          }).catch(function (e) { toast('存团队视图失败：' + e.message); });
+        var t = curTable();
+        // 这张表的筛选是共享的：写进去，之后所有人打开都是它，直到下一个人改
+        if (t) {
+          api('/api/tables/' + t.id + '/shared-filter', 'POST', {
+            filters: state.filters || {}, sort: state.sort || '', dir: state.dir || 1, kw: state.kw || ''
+          }).then(function () {
+            refreshMeta();
+            toast(list.length ? ('筛选已应用给所有人：' + list.length + ' 个条件') : '已清除这张表的筛选');
+          }).catch(function (e) { toast('筛选已在本机生效，但同步给所有人失败：' + e.message); });
         }
       };
       renderConds();

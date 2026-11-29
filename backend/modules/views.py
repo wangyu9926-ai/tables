@@ -84,3 +84,35 @@ def unpin_view(tid: int):
     ex("DELETE FROM kb_setting WHERE k=%s", ('view_default:%d' % tid,))
     audit(tid, None, 'unpin_view', {})
     return {'ok': True}
+
+
+class SharedFilterReq(BaseModel):
+    filters: dict | None = None
+    sort: str | None = ''
+    dir: int | None = 1
+    kw: str | None = ''
+
+
+@router.post("/api/tables/{tid}/shared-filter")
+def set_shared_filter(tid: int, req: SharedFilterReq):
+    """表级共享筛选：这张表所有人共用一个筛选，谁改就改所有人的（用户口径）。"""
+    t = _need(tid)
+    need_table(tid, t.get('project') or '')
+    uid, uname = _commenter()
+    payload = {'filters': req.filters if isinstance(req.filters, dict) else {},
+               'sort': (req.sort or '')[:80], 'dir': 1 if int(req.dir or 1) >= 0 else -1,
+               'kw': (req.kw or '')[:100],
+               'by': uname, 'at': time.strftime('%Y-%m-%d %H:%M')}
+    ex("INSERT INTO kb_setting(k,v) VALUES(%s,%s) ON DUPLICATE KEY UPDATE v=VALUES(v)",
+       ('tblfilter:%d' % tid, jdump(payload)))
+    audit(tid, None, 'shared_filter', {'by': uname})
+    return {'ok': True, 'shared_filter': payload}
+
+
+@router.delete("/api/tables/{tid}/shared-filter")
+def clear_shared_filter(tid: int):
+    t = _need(tid)
+    need_table(tid, t.get('project') or '')
+    ex("DELETE FROM kb_setting WHERE k=%s", ('tblfilter:%d' % tid,))
+    audit(tid, None, 'shared_filter_clear', {})
+    return {'ok': True}
