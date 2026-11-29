@@ -314,6 +314,7 @@ async function rpSave(key, val, rerender) {
     }
     return true;
   } catch (e) {
+    if (e && e.kbSwitched) { $('rp-status').textContent = '表已切换，未保存'; return false; }
     $('rp-status').textContent = '保存失败';
     toast('保存失败：' + e.message);
     // 乐观锁冲突：自动拉最新数据重绘面板，避免一直冲突

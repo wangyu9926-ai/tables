@@ -569,15 +569,17 @@ function openEdit(td, seed){
    否则两次都带旧 ver，服务端会把用户自己的第二次编辑判成 409。 */
 var ROW_SAVE_Q = Object.create(null);
 function saveRowValue(rid,key,val){
+  var tid=state.tid;        // 入队时捕获：排队期间切表，旧表的编辑不能打到新表
   var prev=ROW_SAVE_Q[rid]||Promise.resolve();
-  var run=prev.then(function(){ return _saveRowValue(rid,key,val); },
-                    function(){ return _saveRowValue(rid,key,val); });
+  var run=prev.then(function(){ return _saveRowValue(tid,rid,key,val); },
+                    function(){ return _saveRowValue(tid,rid,key,val); });
   ROW_SAVE_Q[rid]=run;
   function done(){ if(ROW_SAVE_Q[rid]===run) delete ROW_SAVE_Q[rid]; }
   run.then(done, done);
   return run;
 }
-async function _saveRowValue(rid,key,val){
+async function _saveRowValue(tid,rid,key,val){
+  if(state.tid!==tid){ toast('表已切换，这次编辑未保存'); var e0=new Error('table switched'); e0.kbSwitched=true; throw e0; }
   var tr=document.querySelector('#tbody tr[data-rid="'+rid+'"]');
   var g=null, gi=-1;
   if(GRID){ for(var i=0;i<GRID.d.rows.length;i++){ if(GRID.d.rows[i].id===rid){ g=GRID.d.rows[i]; gi=i; break; } } }
@@ -589,17 +591,18 @@ async function _saveRowValue(rid,key,val){
   // 先就地显示新值，网络往返期间输入框已经消失，不让人等
   if(td && cc){ td.innerHTML=cellHtml(val,cc); td.setAttribute('data-ts',String(Date.now())); }
   var res;
-  try { res=await api('/api/tables/'+state.tid+'/rows/'+rid,'PATCH',{data:{[key]:val},ver:ver}); }
+  try { res=await api('/api/tables/'+tid+'/rows/'+rid,'PATCH',{data:{[key]:val},ver:ver}); }
   catch(e){ if(td && oldHtml!==null) td.innerHTML=oldHtml; throw e; }
   if (res && res.synced_back) toast('已同步回子表 ' + res.synced_back + ' 行');
+  if(state.tid!==tid) return res;   // 请求期间切表：结果已存原表，不再改当前表的 UI/缓存
   var row=res.row||{}; var nver=res.ver||ver+1;
   ROWDATA[rid]=row;
   if(g){ g.data=row; g.ver=nver; }
   // 记一笔撤销：把这一格的原值、新值存起来（Ctrl+Z 再把原值保存一次）
-  if(!UNDO_SUPPRESS && !sameVal(oldVal,val)) undoPush({tid:state.tid,label:(cc&&cc.label)||key,cells:[{rid:rid,key:key,old:oldVal===undefined?null:oldVal,new:val}]});
+  if(!UNDO_SUPPRESS && !sameVal(oldVal,val)) undoPush({tid:tid,label:(cc&&cc.label)||key,cells:[{rid:rid,key:key,old:oldVal===undefined?null:oldVal,new:val}]});
   // 有筛选/排序/搜索时行可能移位，重新拉一次；否则只就地更新这一行（含公式列），不闪整表
   if(state.kw||state.sort||Object.keys(state.filters).length){ await loadRows(); return res; }
-  invalidateRows(state.tid);              // 只有当前表的行变了
+  invalidateRows(tid);                    // 只有这张表的行变了
   if(tr && tr.isConnected){
     tr.querySelectorAll('td[data-f]').forEach(function(cell){
       var c2=colByKey(cell.getAttribute('data-f')); if(!c2)return;
@@ -612,7 +615,7 @@ async function _saveRowValue(rid,key,val){
 async function patchCell(tr,key,val){
   editing=false;
   try { await saveRowValue(+tr.getAttribute('data-rid'),key,val); }
-  catch(e){ toast('保存失败：'+e.message); await loadRows(); }
+  catch(e){ if(!e.kbSwitched) toast('保存失败：'+e.message); await loadRows(); }
 }
 
 /* ============ 撤销 / 重做（Ctrl+Z / Ctrl+Y） ============
