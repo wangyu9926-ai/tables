@@ -411,8 +411,9 @@ function openSheet(tid, keepState) {
   if (!keepState) {
     state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = '';
   }
-  // 这张表如果被固定了筛选：静默套用（只影响这张表，不串到别的表），刷新/切换都按它显示
-  applyPinnedFilter(tid);
+  // 这张表如果被固定了筛选：静默套用（只影响这张表，不串到别的表）；
+  // 没有固定的话，恢复这张表自己上次的筛选（每张表各记一份，切表/刷新都不丢）
+  if (!applyPinnedFilter(tid)) recallTableFilters(tid);
   var t = META.tables.find(function (x) { return x.id === tid; });
   // 定位所属项目（侧栏按项目过滤）
   curProject = PROJECTS.find(function (p) {
@@ -454,6 +455,35 @@ function syncFilterBtn(t) {
   b.style.display = t ? '' : 'none';
   b.textContent = '筛选';
   b.classList.remove('btn-primary');
+}
+
+
+/* 每张表各自的筛选记忆（个人）：切表/刷新都能回到这张表上次的条件 */
+function _pfKey() { return 'kb_tblfilters_v1_u' + ((ME && (ME.uid || ME.id)) || '0'); }
+function _pfLoad() {
+  try { return JSON.parse(localStorage.getItem(_pfKey()) || '{}') || {}; } catch (e) { return {}; }
+}
+function _pfSave(tid, patch) {
+  try {
+    var all = _pfLoad();
+    all[tid] = patch;
+    localStorage.setItem(_pfKey(), JSON.stringify(all));
+  } catch (e) {}
+}
+function rememberTableFilters(tid) {
+  if (!tid) return;
+  _pfSave(tid, { filters: state.filters || {}, sort: state.sort || '', dir: state.dir || 1, kw: state.kw || '' });
+}
+function recallTableFilters(tid) {
+  var v = _pfLoad()[tid];
+  if (!v) return false;
+  state.filters = (v.filters && typeof v.filters === 'object') ? v.filters : Object.create(null);
+  state.sort = v.sort || '';
+  state.dir = v.dir || 1;
+  state.kw = v.kw || '';
+  state.page = 1;
+  var kw = $('kw'); if (kw) kw.value = state.kw;
+  return true;
 }
 
 /* 这张表被固定了筛选吗？（固定筛选 = 所有人打开这张表都按它筛，静默生效） */

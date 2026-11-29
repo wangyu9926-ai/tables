@@ -420,6 +420,7 @@ function openAdvancedFilter(seedKey){
         var scopeEl = body.querySelector('input[name=adv-scope]:checked');
         var forAll = scopeEl && scopeEl.value === 'all';
         state.page=1; closeModal(); renderHead(); loadRows(); updateViewChrome();
+        if (typeof rememberTableFilters === 'function') rememberTableFilters(state.tid);
         toast(list.length ? ('高级筛选：'+list.length+' 个条件') : '条件都是空的，已清除筛选');
         if (forAll && list.length) {
           var t = curTable();

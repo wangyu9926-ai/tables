@@ -40,6 +40,7 @@ function resetView(){
   state.kw=''; state.sort=''; state.dir=1; state.filters=Object.create(null); state.page=1;
   var kw=$('kw'); if(kw) kw.value='';
   renderHead(); loadRows(); updateViewChrome();
+  if (typeof rememberTableFilters === 'function') rememberTableFilters(state.tid);
   toast('已恢复默认视图：搜索、筛选、排序都清掉了');
 }
 
