@@ -594,8 +594,9 @@ function initRowInsert() {
   btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
 
   function canInsert() {
-    return !!(state.tid && canEditRows() && !state.kw && !state.sort
-      && (!state.filters || !Object.keys(state.filters).length)
+    // 筛选/排序/搜索下也允许插行：位置仍按被悬浮的锚点行算；
+    // 新行可能不满足筛选而暂时看不到，插入后提示用户清筛选查看。
+    return !!(state.tid && canEditRows()
       && window.matchMedia && window.matchMedia('(hover:hover)').matches);
   }
 
@@ -634,9 +635,10 @@ function initRowInsert() {
       if (state.size > 0 && res.pos) state.page = Math.max(1, Math.ceil(res.pos / state.size));
       await refreshMeta(state.tid);
       await loadRows();
-      var tr = await waitRowEl(res.id, 1200);
+      var narrowed = !!(state.kw || state.sort || (state.filters && Object.keys(state.filters).length));
+      var tr = narrowed ? null : await waitRowEl(res.id, 1200);   // 被筛选挡住时不必等它出现
       if (tr) focusRowEl(res.id);
-      toast('已插入一行');
+      toast(narrowed ? '已插入一行；当前搜索/筛选/排序可能看不到它，要看清先清掉' : '已插入一行');
     } catch (err) {
       toast('插入失败：' + err.message);
     } finally { btn.disabled = false; }
