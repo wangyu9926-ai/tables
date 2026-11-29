@@ -215,7 +215,17 @@ function rebuildProjects() {
 }
 
 /* ---------- 第一层：项目列表 ---------- */
+
+/* 非表页（首页/项目页/分析页）把只属于表页的按钮藏掉，避免“时有时无” */
+function hideTableOnlyBtns() {
+  ['btn-replica', 'btn-filter', 'btn-sync', 'btn-apikey', 'btn-new-table', 'btn-import'].forEach(function (id) {
+    var b = $(id);
+    if (b) b.style.display = 'none';
+  });
+}
+
 function goHomeProjects() {
+  hideTableOnlyBtns();
   closeFilterPop();
   closeRowPanel();
   closeMobileSidebar();
@@ -333,6 +343,7 @@ function enterProject(name) {
   openProject(name);
 }
 function openProject(name) {
+  hideTableOnlyBtns();
   curProject = PROJECTS.find(function (p) { return p.name === name; }) || null;
   if (!curProject) return;
   closeRowPanel();
@@ -388,19 +399,8 @@ function openSheet(tid, keepState) {
   if (!keepState) {
     state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = '';
   }
-  // 被“固定”的默认视图优先级最高：不管是从别的表切过来、刷新页面、还是带状态恢复，
-  // 只要这张表固定了视图，就按它显示（用户要求：固定住就不能回去）
-  var _dvT = (META && META.tables) ? META.tables.filter(function (x) { return x.id === tid; })[0] : null;
-  var dv = _dvT && _dvT.default_view && _dvT.default_view.config;
-  if (dv) {
-    state.kw = dv.kw || '';
-    state.sort = dv.sort || '';
-    state.dir = dv.dir || 1;
-    state.filters = (dv.filters && typeof dv.filters === 'object') ? dv.filters : Object.create(null);
-    state.page = 1;
-    if ($('kw')) $('kw').value = state.kw;
-    // 不再每次打开都弹深色提示条（用户觉得像“黑框弹出”）；想看当前视图点「视图」就有勾选标记
-  }
+  // 说明：这里**不**自动套用“团队默认视图”——每张表的筛选只属于这张表，
+  // 谁想用团队视图就在「视图」下拉里自己选（以前自动套用会串到别的表，用户明确反对）。
   var t = META.tables.find(function (x) { return x.id === tid; });
   // 定位所属项目（侧栏按项目过滤）
   curProject = PROJECTS.find(function (p) {

@@ -35,6 +35,7 @@ function anaEmpty(el, text, extra) {
 
 function openAnalysis(dashId) {
   if (!ME) { openLogin(); return; }
+  if (typeof hideTableOnlyBtns === 'function') hideTableOnlyBtns();
   var p = curProject;
   if (!p && state.tid) {
     p = PROJECTS.find(function (x) {
@@ -63,6 +64,7 @@ function openAnalysis(dashId) {
 }
 
 function openAnalysisPage(id) {
+  if (typeof hideTableOnlyBtns === 'function') hideTableOnlyBtns();
   closeMobileSidebar();
   if ($('analysis-view').classList.contains('on')) {
     ANA.currentId = +id;
