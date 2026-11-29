@@ -378,7 +378,12 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
                 if cur.rowcount == 0:
                     conflicts.append({'index': i, 'id': rid, 'ver': int(row['ver']) + 1})
                     continue
-                updated.append({'id': rid, 'ver': int(row['ver']) + 1, 'data': merged})
+                # 变动历史要记真实旧值（以前批量路径一律写 old=None，历史里看不出被改前是什么）
+                old_data = jload(row['data'])
+                changed = {k: {'old': old_data.get(k), 'new': v} for k, v in clean.items()
+                           if old_data.get(k) != v}
+                updated.append({'id': rid, 'ver': int(row['ver']) + 1, 'data': merged,
+                                'changed': changed})
             else:
                 if nxt is None:
                     cur.execute("SELECT COALESCE(MAX(sort),0) m FROM kb_row WHERE table_id=%s", (tid,))
@@ -397,7 +402,10 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
     finally:
         con.close()
     for r in updated:
-        audit(tid, r['id'], 'update_row', {k: {'old': None, 'new': v} for k, v in r['data'].items()})
+        detail = r.get('changed')
+        if detail is None:      # 兜底：拿不到旧值时至少别写成“改了所有字段”
+            detail = {k: {'old': None, 'new': v} for k, v in r['data'].items()}
+        audit(tid, r['id'], 'update_row', detail)
     for r in created:
         audit(tid, r['id'], 'create_row', {k: {'old': None, 'new': v} for k, v in r['data'].items()})
     kb_changes.bump(tid, 'update', [r['id'] for r in updated] + [r['id'] for r in created], actor)
