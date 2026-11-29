@@ -723,8 +723,6 @@ function setTvName(t, txt) {
       + '新增的行是副本本地行（不同步）；主表增删列不会跟随。';
     el.appendChild(rchip);
   }
-  el.title = txt + (src ? '（汇总总表：改/删汇总行会同步回子表）' : '')
-    + (master ? '（副本：与「' + master.name + '」双向同步）' : '');
 }
 function renderSheetBar() {
   var g = curGroup();
