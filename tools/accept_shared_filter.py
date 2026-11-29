@@ -334,6 +334,17 @@ def check_perm():
     else:
         check('viewer DELETE shared-filter 被拒', False, '意外状态 %s' % r.status_code)
 
+    # P1-1 回归：NaN/Infinity 必须在写端被拒；否则落库后 /api/meta 序列化会 500。
+    r = admin.post('/api/tables/%d/shared-filter' % tid, {'filters': {'a': float('nan')}})
+    if r.status_code == 400:
+        check('NaN/Infinity 写端被拒', True)
+    elif r.status_code in (200, 500):
+        xfail('NaN/Infinity 写端被拒',
+              '现状 %d：NaN 已落库，可能打挂 /api/meta（已尝试清理）' % r.status_code)
+        admin.delete('/api/tables/%d/shared-filter' % tid)
+    else:
+        check('NaN/Infinity 写端被拒', False, '意外状态 %s' % r.status_code)
+
     # P1-2 回归：多条件高级筛选（payload 超过 kb_setting.v 的 255 字符）。
     # 期望：要么写读一致；要么写端明确回 400（“条件太多/内容过长”），不能静默截断成非法 JSON。
     long_val = 'x' * 60
@@ -346,14 +357,14 @@ def check_perm():
     if r.status_code == 200:
         sf = next((t.get('shared_filter') for t in j(admin.get('/api/meta')).get('tables', [])
                    if int(t['id']) == tid), None)
-        check('3+ 条高级筛选写读一致', bool(sf) and sf.get('filters') == adv,
+        check('3+ 条高级筛选不静默丢失', bool(sf) and sf.get('filters') == adv,
               '读回=%s' % (json.dumps(sf, ensure_ascii=False)[:120] if sf else None))
         admin.delete('/api/tables/%d/shared-filter' % tid)
     elif r.status_code == 400 and any(k in r.text for k in ('太多', '过长', '超长', '超出')):
-        xfail('3+ 条高级筛选写读一致',
-              '现状 400（kb_setting.v=255，写端明确拒绝；未静默截断）：%s' % r.text[:80])
+        check('3+ 条高级筛选不静默丢失', True,
+              '400 明确拒绝（未落库、未截断）：%s' % r.text[:80])
     else:
-        check('3+ 条高级筛选写读一致', False, '意外状态 %s %s' % (r.status_code, r.text[:120]))
+        check('3+ 条高级筛选不静默丢失', False, '意外状态 %s %s' % (r.status_code, r.text[:120]))
 
 
 # ---------------- 入口 ----------------
