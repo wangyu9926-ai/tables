@@ -72,6 +72,8 @@ from backend.modules import imports as _mod_imports          # noqa: E402
 app.include_router(_mod_imports.router)
 from backend.modules import sync_api as _mod_sync_api          # noqa: E402
 app.include_router(_mod_sync_api.router)
+from backend.modules import replicas as _mod_replicas          # noqa: E402
+app.include_router(_mod_replicas.router)
 from backend.modules import views as _mod_views          # noqa: E402
 app.include_router(_mod_views.router)
 from backend.modules import dashboards as _mod_dashboards          # noqa: E402

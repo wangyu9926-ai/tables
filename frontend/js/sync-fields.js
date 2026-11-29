@@ -470,3 +470,54 @@ async function refreshMeta(selectTid) {
   }
 }
 
+
+/* ============ 建立副本（与主表双向同步） ============
+   复用汇总同步的底座：副本 = 同步规则的总表，主表 = 子表。
+   副本里改值 → reverse_update 回写主表；主表增删改 → 副本跟随。 */
+function openCreateReplica() {
+  var t = curTable();
+  if (!t) return;
+  var def = (t.name + ' 副本').slice(0, 160);
+  modal('建立副本 · ' + (t.name.split('·').pop() || t.name),
+    '<div style="font-size:var(--fs-md);line-height:1.7;color:var(--text-2)">'
+    + '副本与主表 <b>双向同步</b>：改任意一边都会同步到另一边。'
+    + '结构（增删列）不跟随，副本里新增的行也不会写回主表。</div>'
+    + '<label style="display:block;margin:14px 0 6px;color:var(--text-2)">副本名称</label>'
+    + '<input id="rep-name" maxlength="160" value="' + esc(def) + '" style="width:100%">',
+    '<button class="btn" id="rep-cancel">取消</button><button class="btn btn-primary" id="rep-ok">建立</button>',
+    function () {
+      $('rep-cancel').onclick = closeModal;
+      $('rep-ok').onclick = async function () {
+        var nm = ($('rep-name').value || '').trim();
+        if (!nm) { toast('请填副本名称'); return; }
+        $('rep-ok').disabled = true;
+        try {
+          var d = await api('/api/tables/' + t.id + '/replica', 'POST', { name: nm });
+          closeModal();
+          await refreshMeta();
+          if (d && d.id) openSheet(d.id); else openProject(t.project);
+          toast('已建立副本：' + nm);
+        } catch (e) {
+          $('rep-ok').disabled = false;
+          toast('建立失败：' + e.message);
+        }
+      };
+    });
+}
+
+function openReleaseReplica() {
+  var t = curTable();
+  if (!t) return;
+  if (!t.replica_of) { toast('这张表不是副本'); return; }
+  var master = (META.tables.filter(function (x) { return x.id === t.replica_of; })[0] || {}).name || '主表';
+  appConfirm('解除副本', '解除后与「' + esc(master) + '」不再联动，两边数据都会保留。', '解除').then(async function (ok) {
+    if (!ok) return;
+    try {
+      await api('/api/tables/' + t.id + '/replica', 'DELETE');
+      await refreshMeta();
+      toast('已解除副本关系');
+    } catch (e) {
+      toast('解除失败：' + e.message);
+    }
+  });
+}

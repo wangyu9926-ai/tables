@@ -549,13 +549,25 @@ def _build_meta():
     sync_src = {}
     for r in q("SELECT s.target_tid, t.name FROM kb_sync s JOIN kb_table t ON t.id=s.source_tid ORDER BY s.id"):
         sync_src.setdefault(r['target_tid'], []).append(r['name'])
+    # 副本标记：k='replica:<副本tid>'，前端据此显示「副本 · 同步中」角标
+    replica_of = {}
+    for r in q("SELECT k,v FROM kb_setting WHERE k LIKE 'replica:%%'"):
+        try:
+            _tid = int(str(r['k']).split(':', 1)[1])
+            _d = json.loads(r['v'])
+        except Exception:
+            continue
+        if isinstance(_d, dict) and _d.get('master_tid'):
+            replica_of[_tid] = int(_d['master_tid'])
     out = [{'id': t['id'], 'name': t['name'], 'note': t['note'], 'project': t['project'],
             'group_name': t['group_name'], 'icon': t['icon'], 'sort': t['sort'],
             'count': counts.get(t['id'], 0),
             'columns': cols_by_tid.get(t['id'], []),
             'relations': rels_by_tid.get(t['id'], []),
             # 这张表是汇总总表时，列出它的子表：前端据此提示“改/删镜像行会同步回子表”
-            'sync_sources': sync_src.get(t['id'], [])} for t in tables]
+            'sync_sources': sync_src.get(t['id'], []),
+            # 这张表是副本时给出主表 id（0/None 表示是普通表或主表）
+            'replica_of': replica_of.get(t['id'])} for t in tables]
     prjs = [{'name': r['name'], 'icon': r['icon'], 'sort': r['sort']}
             for r in q("SELECT name,icon,sort FROM kb_project WHERE deleted=0 ORDER BY sort,name")]
     known = {p['name'] for p in prjs}

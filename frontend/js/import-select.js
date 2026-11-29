@@ -677,6 +677,12 @@ function openTableMenu() {
   if (ME && ME.role === 'admin') add('汇总同步',
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h6v6H4zM4 13h6v6H4zM14 12h6M17 9l3 3-3 3"/></svg>',
     function () { $('btn-sync').click(); });
+  if (ME && ME.role === 'admin' && t && t.replica_of) add('解除副本',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8"/></svg>',
+    function () { closeTableMenu(); openReleaseReplica(); });
+  if (ME && ME.role === 'admin' && t && !t.replica_of) add('建立副本',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+    function () { closeTableMenu(); openCreateReplica(); });
   if (ME && ME.role === 'admin') add('写入密钥',
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 7a4 4 0 1 0-4 4l-6 6v3h3l6-6a4 4 0 0 0 1-.9"/><circle cx="16.5" cy="7.5" r=".8"/></svg>',
     function () { $('btn-apikey').click(); });

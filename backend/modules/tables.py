@@ -122,6 +122,11 @@ def delete_table(tid: int):
         kb_sync.cleanup_tables([tid])
     except Exception as e:
         print(f'[sync] cleanup table failed: {e!r}', flush=True)
+    try:
+        from backend.modules import replicas as _kb_replicas
+        _kb_replicas.cleanup_tables([tid])
+    except Exception as e:
+        print(f'[replica] cleanup table failed: {e!r}', flush=True)
     audit(tid, None, 'delete_table', {})
     return {'ok': True}
 

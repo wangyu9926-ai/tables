@@ -563,7 +563,8 @@ function setTvName(t, txt) {
   if (!el) return;
   var src = (t && t.sync_sources && t.sync_sources.length) ? t.sync_sources : null;
   el.textContent = txt;
-  if (src) {
+  // 副本本身也是同步目标：有副本角标时不再显示「汇总总表」，免得一个表两个 chip 互相矛盾
+  if (src && !(t && t.replica_of)) {
     el.appendChild(document.createTextNode(' '));
     var chip = document.createElement('span');
     chip.className = 'sync-chip';
@@ -572,7 +573,21 @@ function setTvName(t, txt) {
       + '删会连子表那一行一起删；在这张表里自己新增的行不会同步到子表。';
     el.appendChild(chip);
   }
-  el.title = txt + (src ? '（汇总总表：改/删汇总行会同步回子表）' : '');
+  // 副本角标：与主表双向同步（主表名从 META 里查，meta 只给 id）
+  var master = t && t.replica_of
+    ? (META.tables.filter(function (x) { return x.id === t.replica_of; })[0] || null)
+    : null;
+  if (master) {
+    el.appendChild(document.createTextNode(' '));
+    var rchip = document.createElement('span');
+    rchip.className = 'sync-chip';
+    rchip.textContent = '副本 · 同步中';
+    rchip.title = '与「' + master.name + '」双向同步：在这里改值会写回主表；'
+      + '新增的行是副本本地行（不同步）；主表增删列不会跟随。';
+    el.appendChild(rchip);
+  }
+  el.title = txt + (src ? '（汇总总表：改/删汇总行会同步回子表）' : '')
+    + (master ? '（副本：与「' + master.name + '」双向同步）' : '');
 }
 function renderSheetBar() {
   var g = curGroup();
