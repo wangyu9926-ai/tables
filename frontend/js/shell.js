@@ -387,17 +387,19 @@ function openSheet(tid, keepState) {
   state.tid = tid;
   if (!keepState) {
     state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = '';
-    // 这张表如果被“固定”了默认视图，打开就按它的筛选/排序显示（所有人一致）
-    var _dvT = (typeof META !== 'undefined' && META.tables) ? META.tables.filter(function (x) { return x.id === tid; })[0] : null;
-    var dv = _dvT && _dvT.default_view && _dvT.default_view.config;
-    if (dv) {
-      state.kw = dv.kw || '';
-      state.sort = dv.sort || '';
-      state.dir = dv.dir || 1;
-      state.filters = (dv.filters && typeof dv.filters === 'object') ? dv.filters : Object.create(null);
-      $('kw').value = state.kw;
-      setTimeout(function () { toast('已按固定视图「' + _dvT.default_view.name + '」显示'); }, 400);
-    }
+  }
+  // 被“固定”的默认视图优先级最高：不管是从别的表切过来、刷新页面、还是带状态恢复，
+  // 只要这张表固定了视图，就按它显示（用户要求：固定住就不能回去）
+  var _dvT = (META && META.tables) ? META.tables.filter(function (x) { return x.id === tid; })[0] : null;
+  var dv = _dvT && _dvT.default_view && _dvT.default_view.config;
+  if (dv) {
+    state.kw = dv.kw || '';
+    state.sort = dv.sort || '';
+    state.dir = dv.dir || 1;
+    state.filters = (dv.filters && typeof dv.filters === 'object') ? dv.filters : Object.create(null);
+    state.page = 1;
+    if ($('kw')) $('kw').value = state.kw;
+    setTimeout(function () { toast('已按固定视图「' + _dvT.default_view.name + '」显示'); }, 400);
   }
   var t = META.tables.find(function (x) { return x.id === tid; });
   // 定位所属项目（侧栏按项目过滤）
