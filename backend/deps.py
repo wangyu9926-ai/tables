@@ -1128,9 +1128,11 @@ def _imp_commit_sync(raw, filename, cfg):
         _check_len(project, 160, '项目名')
         _check_len(group, 160, '分组名')
         need_project(project, write=True)
-        if q("SELECT id FROM kb_table WHERE name=%s AND deleted=0", (name,), one=True):
+        if q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0",
+             (project, name), one=True):
             raise HTTPException(409, f'表「{name}」已存在')
-        old = q("SELECT id FROM kb_table WHERE name=%s AND deleted=1", (name,), one=True)
+        old = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=1",
+                (project, name), one=True)
         if old:
             ex("DELETE FROM kb_column WHERE table_id=%s", (old['id'],))
             ex("DELETE FROM kb_row WHERE table_id=%s", (old['id'],))

@@ -26,7 +26,8 @@ def create_table(req: TableReq):
     _check_len(req.icon, 16, '图标')
     if req.project and not _project_exists(req.project):
         raise HTTPException(404, '项目不存在')
-    if q("SELECT id FROM kb_table WHERE name=%s AND deleted=0", (name,), one=True):
+    if q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0",
+         (req.project or '', name), one=True):
         raise HTTPException(409, f'表「{name}」已存在')
     defs = req.columns or [{'label': '名称', 'type': 'text', 'required': True},
                            {'label': '备注', 'type': 'text'}]
@@ -59,8 +60,9 @@ def create_table(req: TableReq):
                 raise HTTPException(400, f'公式列「{label}」：{msg}')
         cols_out.append((key, label, t, _jdump_col(c.get('options')), _jdump_col(c.get('option_colors')), expr,
                          _col_width(c.get('width')), i, 1 if c.get('required') else 0, 1 if c.get('hidden') else 0))
-    # 软删的同名表仍占着 UNIQUE(name)，彻底清掉它的残留，避免 1062
-    old = q("SELECT id FROM kb_table WHERE name=%s AND deleted=1", (name,), one=True)
+    # 软删的同名表仍占着 UNIQUE(project,name)，彻底清掉同项目里的残留，避免 1062
+    old = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=1",
+            (req.project or '', name), one=True)
     if old:
         ex("DELETE FROM kb_column WHERE table_id=%s", (old['id'],))
         ex("DELETE FROM kb_row WHERE table_id=%s", (old['id'],))
@@ -82,13 +84,24 @@ def create_table(req: TableReq):
 @router.patch("/api/tables/{tid}")
 def update_table(tid: int, req: TableReq):
     _need_admin()
-    _need(tid)
+    t = _need(tid)
+    new_name = (req.name or '').strip() or (t.get('name') or '')
+    new_prj = (req.project or '').strip() or (t.get('project') or '')
+    if (req.name and req.name.strip()) or (req.project and req.project.strip()):
+        _check_len(new_name, 160, '表名')
+        if q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0 AND id<>%s",
+             (new_prj, new_name, tid), one=True):
+            raise HTTPException(409, f'表「{new_name}」已存在')
+        # 目标项目里若有同名软删残留，会占着 UNIQUE(project,name)，先物理清掉（和建表同口径）
+        stale = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=1 AND id<>%s",
+                  (new_prj, new_name, tid), one=True)
+        if stale:
+            ex("DELETE FROM kb_column WHERE table_id=%s", (stale['id'],))
+            ex("DELETE FROM kb_row WHERE table_id=%s", (stale['id'],))
+            ex("DELETE FROM kb_table WHERE id=%s", (stale['id'],))
     sets, args = [], []
     if req.name and req.name.strip():
         new = req.name.strip()
-        _check_len(new, 160, '表名')
-        if q("SELECT id FROM kb_table WHERE name=%s AND deleted=0 AND id<>%s", (new, tid), one=True):
-            raise HTTPException(409, f'表「{new}」已存在')
         sets.append('name=%s'); args.append(new)
     if req.note is not None:
         _check_len(req.note, 500, '表备注')
@@ -144,7 +157,8 @@ def rename_table(tid: int, req: RenameReq):
     group = t['group_name'] or ''
     full = (group + '·' + short) if group else short
     _check_len(full, 160, '表名')
-    dup = q("SELECT id FROM kb_table WHERE name=%s AND deleted=0 AND id<>%s", (full, tid), one=True)
+    dup = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0 AND id<>%s",
+            (t['project'] or '', full, tid), one=True)
     if dup:
         raise HTTPException(409, f'同组下已有「{short}」')
     ex("UPDATE kb_table SET name=%s WHERE id=%s", (full, tid))

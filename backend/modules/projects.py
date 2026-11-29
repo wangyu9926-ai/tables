@@ -87,8 +87,8 @@ def rename_group(req: GroupRenameReq):
         if full in seen:
             raise HTTPException(409, f'重命名后表名重复：{full}')
         seen.add(full)
-        dup = q("SELECT id FROM kb_table WHERE name=%s AND deleted=0 AND id<>%s",
-                (full, r['id']), one=True)
+        dup = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0 AND id<>%s",
+                (project, full, r['id']), one=True)
         if dup:
             raise HTTPException(409, f'表名「{full}」已存在')
         updates.append((r['id'], r['name'], full))

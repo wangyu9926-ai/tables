@@ -97,22 +97,34 @@ def cleanup_tables(tids):
 
 @router.post("/api/tables/{tid}/replica")
 def create_replica(tid: int, req: ReplicaReq):
-    """把这张表复制成副本（与主表双向同步）。"""
+    """把这张表复制成副本（与主表双向同步）。
+
+    副本表也可以再建副本：新表不会形成「副本套副本」，而是作为同一主表的
+    兄弟副本（同步源仍是主表），这样在任意一张副本上点「建立副本」都能建。
+    """
     _need_admin()
-    src = _need(tid)
-    if replica_info(tid):
-        raise HTTPException(400, '这张表本身是副本，请在主表上建立副本')
-    if kb_sync.is_master(tid):
-        raise HTTPException(400, '这张表是汇总总表，两种同步不能叠加：先解除汇总再建副本')
-    project = (req.project or src.get('project') or '').strip()
+    clicked = _need(tid)
+    info = replica_info(tid)
+    master_tid = int(info['master_tid']) if info and info.get('master_tid') else tid
+    src = _need(master_tid)
+    if kb_sync.is_master(master_tid):
+        raise HTTPException(400, '主表是汇总总表，两种同步不能叠加：先解除汇总再建副本')
+    project = (req.project or clicked.get('project') or src.get('project') or '').strip()
     if project != (src.get('project') or ''):
         raise HTTPException(400, '只支持在同一项目内建立副本')
-    name = (req.name or '').strip() or ((src.get('name') or '未命名') + ' 副本')
+    name = (req.name or '').strip() or ((clicked.get('name') or '未命名') + ' 副本')
     _check_len(name, 160, '副本名')
-    if q("SELECT id FROM kb_table WHERE name=%s AND deleted=0", (name,), one=True):
+    if q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=0",
+         (project, name), one=True):
         raise HTTPException(409, '表「%s」已存在，换个名字' % name)
+    stale = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=1",
+              (project, name), one=True)
+    if stale:
+        ex("DELETE FROM kb_column WHERE table_id=%s", (stale['id'],))
+        ex("DELETE FROM kb_row WHERE table_id=%s", (stale['id'],))
+        ex("DELETE FROM kb_table WHERE id=%s", (stale['id'],))
     cols = q("SELECT `key`,label,type,options,option_colors,expr,width,sort,required,hidden "
-             "FROM kb_column WHERE table_id=%s AND deleted=0 ORDER BY sort,id", (tid,))
+             "FROM kb_column WHERE table_id=%s AND deleted=0 ORDER BY sort,id", (master_tid,))
     if not cols:
         raise HTTPException(400, '主表还没有列，无法建立副本')
     mapping = {c['key']: c['key'] for c in cols if c['type'] in _SYNCABLE}
@@ -120,9 +132,12 @@ def create_replica(tid: int, req: ReplicaReq):
         raise HTTPException(400, '主表没有可同步的字段（公式列/图片列不能复制）')
 
     mx = q("SELECT COALESCE(MAX(sort),0) m FROM kb_table", one=True)['m']
-    new_id = ex("INSERT INTO kb_table(name,note,project,group_name,icon,sort) VALUES(%s,%s,%s,%s,%s,%s)",
-                (name, (src.get('note') or '')[:500], project, src.get('group_name') or '',
-                 src.get('icon') or '📄', int(mx) + 1))
+    try:
+        new_id = ex("INSERT INTO kb_table(name,note,project,group_name,icon,sort) VALUES(%s,%s,%s,%s,%s,%s)",
+                    (name, (clicked.get('note') or '')[:500], project, clicked.get('group_name') or '',
+                     clicked.get('icon') or '📄', int(mx) + 1))
+    except pymysql.err.IntegrityError:
+        raise HTTPException(409, '表「%s」已存在，换个名字' % name)
     for c in cols:
         ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,"
            "required,hidden) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -141,20 +156,20 @@ def create_replica(tid: int, req: ReplicaReq):
         except Exception as e:
             print(f'[replica] copy view failed: {e!r}', flush=True)
 
-    _tt, _st, clean = _sync_validate(new_id, tid, mapping)
+    _tt, _st, clean = _sync_validate(new_id, master_tid, mapping)
     actor = (AUTH_USER.get() or {}).get('username') or ''
     sid = ex("INSERT INTO kb_sync(target_tid,source_tid,name,mapping,enabled,created_by) "
              "VALUES(%s,%s,%s,%s,1,%s)",
-             (new_id, tid, ('副本·' + name)[:160], jdump(clean), actor))
-    _set_replica(new_id, {'master_tid': tid, 'sync_id': sid, 'created_by': actor,
+             (new_id, master_tid, ('副本·' + name)[:160], jdump(clean), actor))
+    _set_replica(new_id, {'master_tid': master_tid, 'sync_id': sid, 'created_by': actor,
                           'at': time.strftime('%Y-%m-%d %H:%M')})
     kb_sync.invalidate_configs()
     job = kb_sync.start_full(sid)
 
     # 先沿用主表已有的表级授权：谁能看主表，谁就能看副本（用户口径：之前谁能看，之后还能看就行）
     inherited = 0
-    for g in q("SELECT user_id, role FROM kb_perm WHERE scope_type='table' AND scope_key=%s",
-               (str(tid),)):
+    for g in q("SELECT user_id, role FROM kb_perm WHERE scope_type='table' AND scope_key IN (%s,%s)",
+               (str(master_tid), str(tid))):
         ex("INSERT INTO kb_perm(user_id,scope_type,scope_key,role) VALUES(%s,'table',%s,%s) "
            "ON DUPLICATE KEY UPDATE role=VALUES(role)", (int(g['user_id']), str(new_id), g['role']))
         inherited += 1

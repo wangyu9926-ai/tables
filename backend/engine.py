@@ -50,7 +50,7 @@ SCHEMA = [
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
     """CREATE TABLE IF NOT EXISTS kb_table (
       id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(160) NOT NULL UNIQUE,
+      name VARCHAR(160) NOT NULL,
       note VARCHAR(500) NOT NULL DEFAULT '',
       project VARCHAR(160) NOT NULL DEFAULT '',
       group_name VARCHAR(160) NOT NULL DEFAULT '',
@@ -59,6 +59,7 @@ SCHEMA = [
       deleted TINYINT NOT NULL DEFAULT 0,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uk_prj_name (project, name),
       KEY idx_prj (project, sort),
       KEY idx_grp (group_name, sort)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
@@ -233,7 +234,7 @@ SCHEMA = [
 ]
 
 # 结构版本号：改了 SCHEMA 就加一档，升级时能一眼看出库是新是旧
-SCHEMA_VERSION = '2026.11.26-1'
+SCHEMA_VERSION = '2026.11.29-1'
 
 
 def init_schema():
@@ -247,6 +248,16 @@ def init_schema():
     if not cur.fetchone()['n']:
         cur.execute("ALTER TABLE kb_table ADD COLUMN project VARCHAR(160) NOT NULL DEFAULT '' AFTER note")
         cur.execute("ALTER TABLE kb_table ADD KEY idx_prj (project, sort)")
+    # 表名唯一性改为「项目内唯一」：不同项目允许同名表/SHEET。
+    # 老库的 UNIQUE(name) 会挡住同名建表，这里幂等替换成 UNIQUE(project, name)。
+    cur.execute("SELECT INDEX_NAME AS n, NON_UNIQUE AS nu FROM information_schema.STATISTICS "
+                "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_table' "
+                "AND INDEX_NAME IN ('name','uk_prj_name')")
+    _table_idx = {r['n']: int(r['nu']) for r in cur.fetchall()}
+    if _table_idx.get('name') == 0:
+        cur.execute("ALTER TABLE kb_table DROP INDEX name")
+    if 'uk_prj_name' not in _table_idx:
+        cur.execute("ALTER TABLE kb_table ADD UNIQUE KEY uk_prj_name (project, name)")
     # 单选/多选：每个选项的颜色（label -> 调色板序号）
     cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
                 "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_column' AND COLUMN_NAME='option_colors'")
@@ -951,10 +962,19 @@ def _xt_table(name, project=None):
     key = (name, project or '')
     if key in _XT_TABLE:
         return _XT_TABLE[key]
-    t = q("SELECT id,name,project FROM kb_table WHERE name=%s AND deleted=0", (name,), one=True)
-    if not t:
-        t = q("SELECT id,name,project FROM kb_table WHERE group_name=%s AND deleted=0 "
-              "ORDER BY sort,id", (name,), one=True)
+    if project:
+        # 同名表可以存在于不同项目，必须在项目内解析，不能先按全局 name 取一张再丢掉
+        t = q("SELECT id,name,project FROM kb_table WHERE project=%s AND name=%s AND deleted=0",
+              (project, name), one=True)
+        if not t:
+            t = q("SELECT id,name,project FROM kb_table WHERE project=%s AND group_name=%s AND deleted=0 "
+                  "ORDER BY sort,id", (project, name), one=True)
+    else:
+        t = q("SELECT id,name,project FROM kb_table WHERE name=%s AND deleted=0 ORDER BY id LIMIT 1",
+              (name,), one=True)
+        if not t:
+            t = q("SELECT id,name,project FROM kb_table WHERE group_name=%s AND deleted=0 "
+                  "ORDER BY sort,id", (name,), one=True)
     if not t or (project and (t.get('project') or '') != project):
         t = None
     _XT_TABLE[key] = t
