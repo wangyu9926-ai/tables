@@ -76,6 +76,7 @@ SCHEMA = [
       sort INT NOT NULL DEFAULT 0,
       required TINYINT NOT NULL DEFAULT 0,
       hidden TINYINT NOT NULL DEFAULT 0,
+      dup_warn TINYINT NOT NULL DEFAULT 0 COMMENT '1=保存时跨主表/副本查重并闪烁提示',
       deleted TINYINT NOT NULL DEFAULT 0,
       UNIQUE KEY uk_col (table_id, `key`),
       KEY idx_col (table_id, sort)
@@ -234,7 +235,7 @@ SCHEMA = [
 ]
 
 # 结构版本号：改了 SCHEMA 就加一档，升级时能一眼看出库是新是旧
-SCHEMA_VERSION = '2026.11.29-1'
+SCHEMA_VERSION = '2026.12.01-1'
 
 
 def init_schema():
@@ -263,6 +264,12 @@ def init_schema():
                 "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_column' AND COLUMN_NAME='option_colors'")
     if not cur.fetchone()['n']:
         cur.execute("ALTER TABLE kb_column ADD COLUMN option_colors JSON NULL AFTER options")
+    # 重复值提示：这一列在保存新值时跨主表/副本查重，命中则前端红色闪烁
+    cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_column' AND COLUMN_NAME='dup_warn'")
+    if not cur.fetchone()['n']:
+        cur.execute("ALTER TABLE kb_column ADD COLUMN dup_warn TINYINT NOT NULL DEFAULT 0 "
+                    "COMMENT '1=保存时跨主表/副本查重并闪烁提示' AFTER hidden")
     # 分析看板：is_page=1 表示保存为侧栏「数据分析」页面
     cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
                 "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_dashboard' AND COLUMN_NAME='is_page'")
@@ -519,7 +526,7 @@ def csp_for_html(html=None):
 # ---------------- 列定义 ----------------
 
 def columns(tid, include_hidden=False):
-    sql = ("SELECT id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden "
+    sql = ("SELECT id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden,dup_warn "
            "FROM kb_column WHERE table_id=%s AND deleted=0")
     if include_hidden:
         sql += " ORDER BY sort,id"
@@ -542,7 +549,7 @@ def columns(tid, include_hidden=False):
             except Exception:
                 oc = None
         out.append({**r, 'options': o, 'option_colors': oc, 'required': bool(r['required']),
-                    'hidden': bool(r['hidden'])})
+                    'hidden': bool(r['hidden']), 'dup_warn': bool(r.get('dup_warn'))})
     return out
 
 

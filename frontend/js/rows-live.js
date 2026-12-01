@@ -185,9 +185,13 @@ function initGridEvents() {
     tb.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
       if (e.target.closest('button') || e.target.closest('a')) return;
+      // 编辑框已经在格子里时，把鼠标交还给 input/textarea，否则 caret 定位和拖选文字
+      // 都会被“整格拖选”拦掉，表现为无论点哪里光标都在末尾。
+      if (e.target.closest('input, textarea, select, [contenteditable="true"], .mt-editor')) return;
       var td = e.target.closest('td[data-f]');
       if (!td || !GRID) return;
       SEL_DRAG = true;
+      SEL_MOVED = false;
       selectCell(td, e.shiftKey);
       e.preventDefault();
     });
@@ -198,10 +202,21 @@ function initGridEvents() {
       if (!td) return;
       var rc = cellRC(td); if (!rc) return;
       if (SEL.rid1 !== rc.rid || SEL.key1 !== rc.key) {
-        SEL.rid1 = rc.rid; SEL.key1 = rc.key; paintSel();
+        SEL.rid1 = rc.rid; SEL.key1 = rc.key; SEL_MOVED = true; paintSel();
       }
     });
     document.addEventListener('mouseup', function () { SEL_DRAG = false; });
+    // 编辑中的格子：只要在它外面的任何地方单击/双击/触摸，就退出编辑（input 的
+    // onblur 会提交）；日期选择器、选项浮层等属于编辑过程，点击它们不退出。
+    document.addEventListener('mousedown', function (e) {
+      var input = document.querySelector('#tbody .mt-editor-ipt');
+      if (!input || !input.isConnected) return;
+      var td = input.closest('td[data-f]');
+      if (td && td.contains(e.target)) return;
+      if (e.target.closest && e.target.closest('.cell-pop, .dp-pop, .dp-panel, .dp-calendar, #dp-pop, #dp-panel, #modal-root, .f-pop, .ctx-menu')) return;
+      try { if (typeof closeDatePicker === 'function') closeDatePicker(); } catch (_) {}
+      try { input.blur(); } catch (_) {}
+    }, true);
   }
   var wrap = document.querySelector('.tbl-wrap');
   if (wrap) wrap.addEventListener('scroll', onGridScroll, { passive: true });
@@ -579,6 +594,68 @@ function updateFunnels(){
 function bindCells() { /* 事件已用委托绑在 tbody 上，重绘时无需逐格绑定 */ }
 
 /* ---------- 行号间悬浮 +：在指定位置插入一行 ---------- */
+/* 在副本里新增行时，新行默认是空白，往往不满足当前筛选，会“插入后在汇总有、副本没有”。
+   这里把当前筛选里能正向赋值的条件转成新行初始数据（选项/文本/数字/日期/是/否），
+   让新行尽量落在当前视图里；无法正向表达的条件（不等于/为空/不包含）跳过。 */
+function filterSeedData() {
+  var out = {};
+  function colOf(k) { return (curTable().columns || []).filter(function(c) { return c.key === k; })[0] || null; }
+  function put(col, v) {
+    if (!col || col.type === 'formula' || col.type === 'image' || v === undefined || v === null || v === '') return;
+    if (col.type === 'checkbox') {
+      out[col.key] = (v === true || v === 1 || String(v) === '是' || String(v) === 'true');
+      return;
+    }
+    if (col.type === 'multiselect') {
+      if (Array.isArray(v)) { if (v.length) out[col.key] = v.slice(); return; }
+      var parts = String(v).split(/[\u0001,，]/).filter(Boolean);
+      if (parts.length) out[col.key] = parts;
+      return;
+    }
+    out[col.key] = v;
+  }
+  function applyCond(c) {
+    if (!c || !c.key || c.conds) return;
+    var col = colOf(c.key);
+    if (!col) return;
+    var op = c.op || 'eq', v = c.value;
+    if (op === 'empty' || op === 'notempty' || op === 'neq' || op === 'notcontains') return;
+    if (op === 'cb_yes') { put(col, true); return; }
+    if (op === 'cb_no') { put(col, false); return; }
+    if (op === 'daterange' || op === 'between') {
+      put(col, v || c.value2);
+      return;
+    }
+    if (op === 'contains' || op === 'eq' || op === 'gte' || op === 'lte' || op === 'gt' || op === 'lt') {
+      put(col, v);
+    }
+  }
+  function walk(item) {
+    if (!item) return;
+    if (item.conds) { item.conds.forEach(walk); return; }
+    applyCond(item);
+  }
+  var f = state.filters || {};
+  if (isAdvFilter(f)) {
+    (f.conds || []).forEach(walk);
+  } else {
+    Object.keys(f).forEach(function(k) {
+      var col = colOf(k); if (!col || col.type === 'formula' || col.type === 'image') return;
+      var v = f[k];
+      if (Array.isArray(v)) {
+        if (col.type === 'multiselect') put(col, v);
+        else put(col, v[0]);
+      } else if (v && typeof v === 'object') {
+        if (v.from || v.to) put(col, v.from || v.to);
+        else applyCond({ key: k, op: v.op || 'eq', value: v.value, value2: v.value2 });
+      } else if (v !== undefined && v !== null) {
+        put(col, v);
+      }
+    });
+  }
+  return out;
+}
+
 var ROW_INS_EL = null;
 function hideRowInsert() {
   if (ROW_INS_EL) ROW_INS_EL.classList.remove('on');
@@ -630,15 +707,19 @@ function initRowInsert() {
     btn.disabled = true;
     hideRowInsert();
     try {
+      var seed = filterSeedData();
       var res = await api('/api/tables/' + state.tid + '/rows', 'POST',
-        { data: {}, before_id: target.before_id, after_id: target.after_id });
+        { data: seed, before_id: target.before_id, after_id: target.after_id });
       if (state.size > 0 && res.pos) state.page = Math.max(1, Math.ceil(res.pos / state.size));
       await refreshMeta(state.tid);
       await loadRows();
-      var narrowed = !!(state.kw || state.sort || (state.filters && Object.keys(state.filters).length));
+      var narrowed = !!(state.kw || state.sort || (state.filters && Object.keys(state.filters).length && !Object.keys(seed).length));
       var tr = narrowed ? null : await waitRowEl(res.id, 1200);   // 被筛选挡住时不必等它出现
       if (tr) focusRowEl(res.id);
-      toast(narrowed ? '已插入一行；当前搜索/筛选/排序可能看不到它，要看清先清掉' : '已插入一行');
+      var seeded = Object.keys(seed).length;
+      toast(narrowed
+        ? '已插入一行；当前搜索/筛选/排序可能看不到它，要看清先清掉'
+        : (seeded ? '已插入一行，并按当前筛选填入 ' + seeded + ' 个字段' : '已插入一行'));
     } catch (err) {
       toast('插入失败：' + err.message);
     } finally { btn.disabled = false; }
@@ -648,6 +729,14 @@ function initRowInsert() {
 function initTbodyEvents() {
   var tb = $('tbody');
   tb.addEventListener('click', function (e) {
+    // 拖选结束时浏览器还会补发一次 click；不拦住的话会被当成单击，
+    // selectCell 把刚拖出来的区域重置成一格，表现就是“松开就掉”。
+    if (SEL_MOVED) {
+      SEL_MOVED = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     var cmtDot = e.target.closest('.cmt-dot');
     if (cmtDot) {
       e.stopPropagation();
@@ -674,6 +763,8 @@ function initTbodyEvents() {
         return;
       }
       selectCell(td, e.shiftKey);
+      // 单击只留圆角虚影，不弹输入框/光标；双击才进入编辑。
+      // 单击后直接打字仍由上面的 keydown 处理（会打开编辑并显示光标）。
     }
   });
   tb.addEventListener('dblclick', function (e) {
@@ -690,7 +781,7 @@ function initTbodyEvents() {
         td.removeAttribute('data-ts');
         return;
       }
-      clearCellSel(); openEdit(td);
+      selectCell(td); openEdit(td, null, e);   // 编辑时保留同一个虚影框，不额外画一层矩形边线
     }
   });
 }

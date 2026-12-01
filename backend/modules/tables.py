@@ -59,7 +59,8 @@ def create_table(req: TableReq):
             if not ok:
                 raise HTTPException(400, f'公式列「{label}」：{msg}')
         cols_out.append((key, label, t, _jdump_col(c.get('options')), _jdump_col(c.get('option_colors')), expr,
-                         _col_width(c.get('width')), i, 1 if c.get('required') else 0, 1 if c.get('hidden') else 0))
+                         _col_width(c.get('width')), i, 1 if c.get('required') else 0, 1 if c.get('hidden') else 0,
+                         1 if c.get('dup_warn') else 0))
     # 软删的同名表仍占着 UNIQUE(project,name)，彻底清掉同项目里的残留，避免 1062
     old = q("SELECT id FROM kb_table WHERE project=%s AND name=%s AND deleted=1",
             (req.project or '', name), one=True)
@@ -74,10 +75,10 @@ def create_table(req: TableReq):
     except pymysql.err.IntegrityError:
         raise HTTPException(409, f'表「{name}」已存在')
     audit(tid, None, 'create_table', {'name': name})
-    for key, label, t, options, colors, expr, width, i, required, hidden in cols_out:
-        ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden) "
-           "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-           (tid, key, label, t, options, colors, expr, width, i, required, hidden))
+    for key, label, t, options, colors, expr, width, i, required, hidden, dup_warn in cols_out:
+        ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden,dup_warn) "
+           "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+           (tid, key, label, t, options, colors, expr, width, i, required, hidden, dup_warn))
         audit(tid, None, 'create_column', {'label': label, 'type': t})
     return {'ok': True, 'id': tid, 'name': name}
 

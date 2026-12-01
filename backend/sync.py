@@ -414,6 +414,171 @@ def links_for_target_row(tid, rid):
              "WHERE s.target_tid=%s AND s.enabled=1 AND l.target_rid=%s", (tid, rid))
 
 
+def _filter_norm(v):
+    if v is None:
+        return ''
+    if isinstance(v, bool):
+        return 'true' if v else 'false'
+    if isinstance(v, (list, tuple)):
+        return '\u0001'.join(str(x) for x in v)
+    return str(v).strip()
+
+
+def _filter_num(v):
+    try:
+        return float(str(v).replace(',', ''))
+    except (TypeError, ValueError):
+        return None
+
+
+def _filter_match_one(v, spec):
+    if isinstance(spec, dict):
+        op = spec.get('op') or 'eq'
+        raw = spec.get('value')
+        raw2 = spec.get('value2')
+        if op in ('empty', 'notempty'):
+            empty = v is None or (isinstance(v, str) and not v.strip()) \
+                or (isinstance(v, (list, tuple)) and not v)
+            return empty if op == 'empty' else (not empty)
+        if op in ('contains', 'notcontains'):
+            hit = str(raw or '').lower() in str(v or '').lower() if raw not in (None, '') else True
+            return hit if op == 'contains' else (not hit and v not in (None, ''))
+        if op in ('eq', 'neq'):
+            hit = _filter_norm(v) == _filter_norm(raw)
+            return hit if op == 'eq' else (not hit)
+        if op in ('gte', 'lte', 'gt', 'lt'):
+            a, b = _filter_num(v), _filter_num(raw)
+            if a is not None and b is not None:
+                return {'gte': a >= b, 'lte': a <= b, 'gt': a > b, 'lt': a < b}[op]
+            a, b = _filter_norm(v), _filter_norm(raw)
+            return {'gte': a >= b, 'lte': a <= b, 'gt': a > b, 'lt': a < b}[op]
+        if op in ('between', 'daterange'):
+            a, b = _filter_norm(v), _filter_norm(raw)
+            c = _filter_norm(raw2)
+            return a >= b and (not c or a <= c)
+        if op in ('cb_yes', 'cb_no'):
+            want = op == 'cb_yes'
+            hit = (v is True) or _filter_norm(v).lower() in ('1', 'true', 'yes', '是')
+            return hit if want else (not hit)
+        return False
+    return _filter_norm(v) == _filter_norm(spec)
+
+
+def _filter_matches(data, flt, keymap=None):
+    if not isinstance(flt, dict):
+        return False
+    conds = flt.get('conds')
+    if isinstance(conds, list):
+        if not conds:
+            return False
+        vals = [_filter_matches(data, c, keymap) for c in conds]
+        return any(vals) if str(flt.get('logic') or 'and').lower() == 'or' else all(vals)
+    if 'key' in flt and ('op' in flt or 'value' in flt):
+        key = flt.get('key')
+        src = keymap.get(key, key) if keymap else key
+        if not isinstance(src, str) or src not in data:
+            return False
+        return _filter_match_one(data.get(src), flt)
+    vals = []
+    for key, spec in flt.items():
+        if key in ('logic', 'conds'):
+            continue
+        src = keymap.get(key, key) if keymap else key
+        if not isinstance(src, str) or src not in data:
+            return False
+        vals.append(_filter_match_one(data.get(src), spec))
+    return bool(vals) and all(vals)
+
+
+def _stored_filter(tid):
+    row = q("SELECT v FROM kb_setting WHERE k=%s", ('tblfilter:%d' % int(tid),), one=True)
+    if not row:
+        return None
+    try:
+        d = json.loads(row.get('v') or '{}')
+        flt = d.get('filters') if isinstance(d, dict) else None
+        return flt if isinstance(flt, dict) and flt else None
+    except Exception:
+        return None
+
+
+def _last_filtered_sort(source_tid, flt, keymap=None):
+    """主表里满足筛选条件的最后一行的 sort；没有命中返回 None。"""
+    last = None
+    for row in q("SELECT sort,data FROM kb_row WHERE table_id=%s AND deleted=0 ORDER BY sort,id",
+                 (source_tid,)):
+        d = row.get('data')
+        if isinstance(d, str):
+            try:
+                d = json.loads(d)
+            except Exception:
+                continue
+        if isinstance(d, dict) and _filter_matches(d, flt, keymap):
+            try:
+                last = int(row.get('sort'))
+            except (TypeError, ValueError):
+                pass
+    return last
+
+
+def reverse_create(tid, rid, data, actor=''):
+    """副本里新增/编辑的本地行（kb_sync_link 里没有）第一次回写主表。
+
+    以前的规则是「副本本地行不回写」，用户新增/编辑这类行时汇总永远看不到。
+    这里为每条 target_tid=tid 的规则创建一条主表行并补上链接；主表再通过
+    source_event 同步到其他兄弟副本。返回新建的主表行数。
+    """
+    if getattr(_TLS, 'busy', False):
+        return 0
+    rules = q("SELECT id,target_tid,source_tid,name,mapping FROM kb_sync "
+              "WHERE target_tid=%s AND enabled=1", (tid,))
+    created = []
+    for sync in rules:
+        link = q("SELECT id FROM kb_sync_link WHERE sync_id=%s AND target_rid=%s",
+                 (sync['id'], rid), one=True)
+        if link:
+            continue
+        mp = _mapping(sync)
+        source_data = {}
+        for tk, sk in mp.items():
+            if not tk or not sk or sk == SRC_TABLE_NAME:
+                continue
+            if tk in data:
+                source_data[sk] = data.get(tk)
+        # 新行不要永远落在总表最底部：优先插到“当前筛选结果最后一行”的后面。
+        # 总表自己有共享筛选就用总表的，否则沿用副本当前的共享筛选；两边都没有才追加到表尾。
+        anchor_sort = None
+        sf = _stored_filter(sync['source_tid'])
+        if sf:
+            anchor_sort = _last_filtered_sort(sync['source_tid'], sf)
+        else:
+            tf = _stored_filter(tid)
+            if tf:
+                anchor_sort = _last_filtered_sort(sync['source_tid'], tf, mp)
+        if anchor_sort is None:
+            mx = q("SELECT COALESCE(MAX(sort),0)+1 AS n FROM kb_row WHERE table_id=%s",
+                   (sync['source_tid'],), one=True)['n']
+        else:
+            mx = int(anchor_sort) + 1
+            ex("UPDATE kb_row SET sort=sort+1 WHERE table_id=%s AND deleted=0 AND sort>=%s",
+               (sync['source_tid'], mx))
+        source_rid = ex("INSERT INTO kb_row(table_id,data,sort) VALUES(%s,%s,%s)",
+                        (sync['source_tid'], jdump(source_data), mx))
+        ex("INSERT INTO kb_sync_link(sync_id,source_rid,target_rid) VALUES(%s,%s,%s)",
+           (sync['id'], source_rid, rid))
+        audit(sync['source_tid'], source_rid, 'sync_back_create',
+              {'sync': sync.get('name') or '', 'master_rid': rid},
+              actor=(actor or 'sync:副本回写')[:64])
+        _notify(sync['source_tid'], 1)
+        created.append((sync, source_rid))
+    for sync, source_rid in created:
+        try:
+            source_event(sync['source_tid'], source_rid, 'upsert')
+        except Exception as e:
+            print(f'[sync] reverse_create propagate failed: {e!r}', flush=True)
+    return len(created)
+
+
 def reverse_update(tid, rid, data, changed, actor=''):
     """总表的镜像行被改：把映射字段的新值写回子表对应行。返回写回的子表行数。"""
     if getattr(_TLS, 'busy', False) or not changed:

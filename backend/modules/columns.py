@@ -16,6 +16,7 @@ class ColumnReq(BaseModel):
     sort: int | None = None
     required: bool | None = None
     hidden: bool | None = None
+    dup_warn: bool | None = None
 
 
 class ColumnPatch(BaseModel):
@@ -33,6 +34,7 @@ class ColumnPatch(BaseModel):
     sort: int | None = None
     required: bool | None = None
     hidden: bool | None = None
+    dup_warn: bool | None = None
 
 @router.post("/api/tables/{tid}/columns")
 def add_column(tid: int, req: ColumnReq):
@@ -64,10 +66,10 @@ def add_column(tid: int, req: ColumnReq):
         sort = q("SELECT COALESCE(MAX(sort),0) m FROM kb_column WHERE table_id=%s", (tid,), one=True)['m'] + 1
     else:
         sort = max(0, min(int(req.sort), 2147483647))
-    cid = ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden) "
-             "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+    cid = ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden,dup_warn) "
+             "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
              (tid, key, label, t, _jdump_col(req.options), _jdump_col(req.option_colors), expr, _col_width(req.width),
-              sort, 1 if req.required else 0, 1 if req.hidden else 0))
+              sort, 1 if req.required else 0, 1 if req.hidden else 0, 1 if req.dup_warn else 0))
     audit(tid, None, 'create_column', {'label': label, 'type': t, 'expr': expr})
     try:
         from backend.modules import replicas as _kb_replicas
@@ -115,6 +117,9 @@ def update_column(tid: int, cid: int, req: ColumnPatch):
         sets.append('required=%s'); args.append(1 if req.required else 0)
     if req.hidden is not None:
         sets.append('hidden=%s'); args.append(1 if req.hidden else 0)
+    if req.dup_warn is not None:
+        sets.append('dup_warn=%s'); args.append(1 if req.dup_warn else 0)
+        detail['dup_warn'] = {'old': bool(col.get('dup_warn')), 'new': bool(req.dup_warn)}
     if not sets:
         return {'ok': True}       # 没有任何要改的字段
     args += [cid, tid]

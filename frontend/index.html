@@ -225,9 +225,9 @@ td.formula::before { content:"ƒ"; position:absolute; left:5px; top:50%; transfo
   font-size:10px; opacity:.45; }
 table.tbl td { position:relative; }
 .mt-editor { position:absolute; inset:0; z-index:30; display:flex; align-items:center; padding:0 12px;
-  background:var(--panel); border-radius:6px; outline:none; overflow:hidden; }
-.mt-editor::before { content:""; position:absolute; inset:0; border-radius:6px; pointer-events:none;
-  box-shadow:inset 0 0 0 2px rgba(51,112,255,.58); }
+  background:transparent; border-radius:8px; outline:none; overflow:hidden;
+  box-shadow:none; }   /* 不画自己的框：只保留单元格的单击虚影框 */
+.mt-editor::before { display:none; }
 .mt-editor-ipt { flex:1; min-width:0; height:100%; border:0; outline:none; background:transparent; font:inherit;
   color:inherit; text-align:inherit; padding:0; }
 .idx-col { color:#A9AEB8; font-size:var(--fs-sm); font-variant-numeric:tabular-nums;
@@ -254,7 +254,17 @@ table.tbl td { position:relative; }
 .cell-img { height:28px; max-width:100%; border-radius:4px; object-fit:cover; display:inline-block;
   vertical-align:middle; -webkit-user-drag:none; }
 .cell-link { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--primary); }
-#tbody td.cell-sel { outline:2px solid rgba(51,112,255,.30); outline-offset:-2px; border-radius:6px; background:#fff; z-index:4; }
+#tbody td.cell-sel { outline:none; box-shadow:inset 0 0 0 2px rgba(51,112,255,.30); border-radius:8px; background:#f7faff; z-index:4; }
+/* 编辑状态的编辑器/输入框/日期图标不再画任何自己的边框或阴影，只允许 td.cell-sel 这一层虚影。 */
+#tbody td.cell-sel .mt-editor,
+#tbody td.cell-sel .mt-editor::before,
+#tbody td.cell-sel .mt-editor-ipt,
+#tbody td.cell-sel .mt-date,
+#tbody td.cell-sel .mt-date-ic {
+  border:0 !important; outline:0 !important; box-shadow:none !important; background:transparent !important;
+}
+#tbody td.cell-dup { background:#fee2e2 !important; box-shadow:inset 0 0 0 2px #ef4444 !important; animation:kb-dup-flash 1s ease-in-out 3; }
+@keyframes kb-dup-flash { 0%,100% { background:#fee2e2; } 50% { background:#fecaca; box-shadow:inset 0 0 0 3px #dc2626; } }
 .cell-expand { position:absolute; right:3px; top:50%; transform:translateY(-50%); width:20px; height:20px; padding:0;
   display:inline-flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:5px;
   background:var(--panel); color:var(--text-3); cursor:pointer; opacity:0; pointer-events:none; z-index:5;
@@ -312,6 +322,18 @@ table.tbl td { position:relative; }
 .cm-checks { display:flex; flex-wrap:wrap; gap:6px 14px; }
 .cm-check { display:inline-flex; align-items:center; gap:6px; font-size:var(--fs-md); color:var(--text); cursor:pointer; }
 .cm-check input { width:14px; height:14px; accent-color:var(--primary); }
+/* 字段编辑里的「重复值提示」：标题后面直接跟开关，不写注释 */
+.dup-opt-wrap { padding:10px 12px; border:1px solid var(--border-soft); border-radius:10px; background:var(--gray-50); }
+.dup-opt { display:flex; align-items:center; gap:10px; cursor:pointer; }
+.dup-opt-title { flex:none; font-size:var(--fs-md); color:var(--text); font-weight:500; line-height:1.4; }
+.dup-switch { position:relative; display:inline-block; flex:none; width:36px; height:20px; vertical-align:middle; }
+.dup-switch input { position:absolute; opacity:0; width:0; height:0; }
+.dup-slider { position:absolute; inset:0; border-radius:999px; background:#c9ced8; transition:background .16s; }
+.dup-slider::before { content:''; position:absolute; width:16px; height:16px; left:2px; top:2px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.18); transition:transform .16s; }
+.dup-switch input:checked + .dup-slider { background:#2f6fed; }
+.dup-switch input:checked + .dup-slider::before,
+.dup-slider.on::before { transform:translateX(16px); }
+.dup-switch input:focus-visible + .dup-slider { box-shadow:0 0 0 3px rgba(51,112,255,.18); }
 .cell-link:hover { text-decoration:underline; }
 
 /* 胶囊 */
@@ -655,6 +677,7 @@ table.ana-table tbody tr:last-child td { border-bottom:0; }
 .fm-row.off .fm-name { color:var(--text-3); text-decoration:line-through; }
 .fm-row input[type=checkbox] { width:14px; height:14px; flex:none; accent-color:var(--primary); }
 .fm-name { flex:1; min-width:0; font-size:var(--fs-md); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fm-dup { flex:none; padding:1px 6px; border-radius:999px; font-size:10px; line-height:16px; color:var(--red,#e5484d); background:var(--bg-danger,#fef2f2); }
 .fm-expr { flex:0 1 36%; min-width:0; font-size:11px; color:var(--text-3); overflow:hidden;
   text-overflow:ellipsis; white-space:nowrap; font-family:var(--font-ui); }
 @media (max-width:860px){ .fm-expr { display:none; } }

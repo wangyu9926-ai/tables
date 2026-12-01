@@ -420,6 +420,10 @@ def _need_fields(tid):
     u = AUTH_USER.get()
     if u is None:
         raise HTTPException(403, '需要字段管理权限')
+    # 副本的结构由主表维护：前端隐藏字段管理之外，接口层也必须挡住。
+    if q("SELECT 1 FROM kb_setting WHERE k=%s LIMIT 1",
+         ('replica:%d' % int(tid),), one=True):
+        raise HTTPException(403, '副本的字段结构由主表维护，请在主表修改')
     if u.get('role') == 'admin':
         return
     if not u.get('can_fields'):
@@ -520,7 +524,7 @@ def _build_meta():
                 'col_types': list(COL_TYPES)}
     counts = {r['table_id']: r['n'] for r in q(
         "SELECT table_id, COUNT(*) AS n FROM kb_row WHERE deleted=0 GROUP BY table_id")}
-    colrows = q("SELECT table_id,id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden "
+    colrows = q("SELECT table_id,id,`key`,label,type,options,option_colors,expr,width,sort,required,hidden,dup_warn "
                 "FROM kb_column WHERE deleted=0 ORDER BY table_id,sort,id")
     rels_row = q("SELECT from_tid,from_field,to_tid,to_field FROM kb_relation")
     cols_by_tid, rels_by_tid = {}, {}
@@ -541,6 +545,7 @@ def _build_meta():
         r['option_colors'] = oc
         r['required'] = bool(r['required'])
         r['hidden'] = bool(r['hidden'])
+        r['dup_warn'] = bool(r.get('dup_warn'))
         cols_by_tid.setdefault(r.pop('table_id'), []).append(r)
     for r in rels_row:
         rels_by_tid.setdefault(r['from_tid'], []).append(r)

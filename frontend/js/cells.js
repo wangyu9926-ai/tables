@@ -17,7 +17,7 @@ function clearCellSel(){
   document.querySelectorAll('#tbody td.in-sel, #tbody td.fill-target').forEach(function(td){
     td.classList.remove('in-sel'); td.classList.remove('fill-target');
   });
-  SEL = null; SEL_DRAG = false; FILL = null;
+  SEL = null; SEL_DRAG = false; SEL_MOVED = false; FILL = null;
   hideFillHandle();
 }
 function selectCell(td, extend){
@@ -48,7 +48,7 @@ function selectCell(td, extend){
 
 /* ==================== 区域选择（拖选 / Shift / 方向键）、批量清空、复制、填充柄 ====================
    选区只记“行 id + 列 key”，跟渲染窗口无关：滚动、翻页、别人改数据都不会错位。 */
-var SEL = null, SEL_DRAG = false, FILL = null, FILL_DRAG = false;
+var SEL = null, SEL_DRAG = false, SEL_MOVED = false, FILL = null, FILL_DRAG = false;
 function cellRC(td){
   if (!td || !GRID) return null;
   var tr = td.closest('tr[data-rid]'); if (!tr) return null;
@@ -128,7 +128,7 @@ function moveSel(dr, dc, extend){
 /* 批量写：一次请求改多行 / 补建缺少的行。某几行冲突或值不合法只影响那几行。 */
 function bulkRows(items){
   /* 接口一次最多 500 行：多的自动分批发（粘贴几千行也不会被拦） */
-  var out = { updated: 0, created: [], conflicts: [], errors: [] };
+  var out = { updated: 0, created: [], conflicts: [], errors: [], synced_back: 0, sync_errors: [] };
   var CH = 500;
   var chain = Promise.resolve(out);
   for (var i = 0; i < items.length; i += CH) {
@@ -137,6 +137,8 @@ function bulkRows(items){
         return api('/api/tables/' + state.tid + '/rows/bulk', 'POST', { rows: part }).then(function (r) {
           acc.updated += (r.updated || 0);
           acc.created = acc.created.concat(r.created || []);
+          acc.synced_back = (acc.synced_back || 0) + (r.synced_back || 0);
+          acc.sync_errors = (acc.sync_errors || []).concat(r.sync_errors || []);
           (r.conflicts || []).forEach(function (x) { acc.conflicts.push(x); });
           (r.errors || []).forEach(function (x) { x.index = (x.index || 0) + off; acc.errors.push(x); });
           return acc;
@@ -170,9 +172,40 @@ async function fillRange(s, valueFn){
   try {
     var r = await bulkRows(items);
     if (cells.length) undoPush({ tid: state.tid, label: '批量修改 ' + cells.length + ' 格', cells: cells });
-    await loadRows();
+    // 改到排序/筛选/搜索列才可能改变行位置；普通填充只补当前页的行，避免整页重绘造成的拖影/抖动。
+    var affected = !!state.kw || cells.some(function (c) {
+      return state.sort === c.key || filterUsesKey(c.key);
+    });
+    if (affected) {
+      await loadRows();
+    } else if (items.length > 500) {
+      // 选区很大时不要再拼一个超长 URL：用本地已知的新值重画当前行即可。
+      var localRows = [];
+      items.forEach(function (it) {
+        var row = null;
+        for (var j = 0; j < GRID.d.rows.length; j++) if (GRID.d.rows[j].id === it.id) { row = GRID.d.rows[j]; break; }
+        if (!row) return;
+        row.data = Object.assign({}, row.data || {}, it.data);
+        row.ver = (+row.ver || 1) + 1;
+        localRows.push(row);
+      });
+      livePatchSomeRows(localRows);
+    } else {
+      var ids = items.map(function (it) { return it.id; }).join(',');
+      try {
+        var d = await api('/api/tables/' + state.tid + '/rows/by-ids?ids=' + ids);
+        if (!(d && d.rows && livePatchSomeRows(d.rows))) await loadRows();
+      } catch (_) { await loadRows(); }
+    }
+    // 填充/清空走的是批量接口，不会经过 _saveRowValue 的单格查重；这里补上。
+    checkDupCells(state.tid, cells.map(function (c) {
+      return { rid: c.rid, key: c.key, val: c.new };
+    }));
     var bad = (r.conflicts || []).length + (r.errors || []).length;
-    toast('已写入 ' + n + ' 格' + (bad ? '，' + bad + ' 行没成功（可能别人刚改过）' : ''));
+    var backBad = (r.sync_errors || []).length;
+    toast('已写入 ' + n + ' 格'
+      + (bad ? '，' + bad + ' 行没成功（可能别人刚改过）' : '')
+      + (backBad ? '，' + backBad + ' 行回写汇总失败' : ''));
     return n;
   } catch (e) { toast('写入失败：' + e.message); return -1; }
   finally { hideBusy(); }
@@ -454,16 +487,20 @@ function openMultiPop(td, c){
     + '<button class="btn btn-primary" data-act="ok">确定</button></div>';
   document.body.appendChild(pop); cellPop=pop;
   pop.onclick=function(e){ e.stopPropagation(); };
-  pop.querySelector('[data-act="cancel"]').onclick=function(){ closeCellPop(); };
-  pop.querySelector('[data-act="ok"]').onclick=function(){
+  function commitMulti(){
+    if (!pop.isConnected) return;
     var vals=Array.from(pop.querySelectorAll('input:checked')).map(function(x){return x.value;});
     closeCellPop(); clearCellSel();
     patchCell(tr, key, vals);
-  };
+  }
+  pop.querySelector('[data-act="cancel"]').onclick=function(){ closeCellPop(); };
+  pop.querySelector('[data-act="ok"]').onclick=commitMulti;
   setTimeout(function(){
-    document.addEventListener('click', function h(ev){
-      if(!ev.target.closest('.cell-pop')){ closeCellPop(); document.removeEventListener('click',h); }
-    });
+    document.addEventListener('mousedown', function h(ev){
+      if (ev.target.closest && ev.target.closest('.cell-pop')) return;
+      commitMulti();                       // 点到外面 = 保存当前勾选，而不是丢掉
+      document.removeEventListener('mousedown', h, true);
+    }, true);
   },0);
 }
 
@@ -489,7 +526,7 @@ function submitCellValue(c,v){
   }
   return v;
 }
-function openEdit(td, seed){
+function openEdit(td, seed, ev){
   if(td.querySelector('input')||document.querySelector('.cell-pop')) return;   // 已在编辑
   var c=colByKey(td.getAttribute('data-f'));
   if(!c||c.type==='formula') return;
@@ -544,7 +581,8 @@ function openEdit(td, seed){
   ipt.value = (typeof seed==='string' && seed.length) ? seed : raw;   // 直接打字编辑：用新输入的字替换原值
   ipt.focus();
   var len = ipt.value.length;
-  try { ipt.setSelectionRange(len, len); } catch(e) {}   // 光标放末尾，不全选，避免误覆盖
+  // 双击修改现有内容时光标固定在末尾，不按点击位置落在中间。
+  try { ipt.setSelectionRange(len, len); } catch(e) {}
   var commit = function(){
     var v = ipt.value;
     ipt.onblur = null;
@@ -578,6 +616,20 @@ function saveRowValue(rid,key,val){
   run.then(done, done);
   return run;
 }
+function filterUsesKey(key) {
+  var f = state.filters || {};
+  if (typeof isAdvFilter === 'function' && isAdvFilter(f)) {
+    var hit = false;
+    (function walk(c) {
+      if (hit || !c) return;
+      if (c.conds) { c.conds.forEach(walk); return; }
+      if (c.key === key) hit = true;
+    })(f);
+    return hit;
+  }
+  return f[key] !== undefined;
+}
+
 async function _saveRowValue(tid,rid,key,val){
   if(state.tid!==tid){ toast('表已切换，这次编辑未保存'); var e0=new Error('table switched'); e0.kbSwitched=true; throw e0; }
   var tr=document.querySelector('#tbody tr[data-rid="'+rid+'"]');
@@ -593,15 +645,16 @@ async function _saveRowValue(tid,rid,key,val){
   var res;
   try { res=await api('/api/tables/'+tid+'/rows/'+rid,'PATCH',{data:{[key]:val},ver:ver}); }
   catch(e){ if(td && oldHtml!==null) td.innerHTML=oldHtml; throw e; }
-  if (res && res.synced_back) toast('已同步回子表 ' + res.synced_back + ' 行');
+  if (res && res.sync_error) toast('已保存，但同步回汇总失败：' + res.sync_error);
   if(state.tid!==tid) return res;   // 请求期间切表：结果已存原表，不再改当前表的 UI/缓存
   var row=res.row||{}; var nver=res.ver||ver+1;
   ROWDATA[rid]=row;
   if(g){ g.data=row; g.ver=nver; }
   // 记一笔撤销：把这一格的原值、新值存起来（Ctrl+Z 再把原值保存一次）
   if(!UNDO_SUPPRESS && !sameVal(oldVal,val)) undoPush({tid:tid,label:(cc&&cc.label)||key,cells:[{rid:rid,key:key,old:oldVal===undefined?null:oldVal,new:val}]});
-  // 有筛选/排序/搜索时行可能移位，重新拉一次；否则只就地更新这一行（含公式列），不闪整表
-  if(state.kw||state.sort||Object.keys(state.filters).length){ await loadRows(); return res; }
+  // 只有搜索、排序本列、筛选本列才可能改变这一行的可见位置；改别的列时
+  // 只就地更新这一行，别为每一格都整页重拉（那是输入抖动的来源）。
+  var needsReload = !!(state.kw || state.sort === key || filterUsesKey(key));
   invalidateRows(tid);                    // 只有这张表的行变了
   if(tr && tr.isConnected){
     tr.querySelectorAll('td[data-f]').forEach(function(cell){
@@ -610,12 +663,52 @@ async function _saveRowValue(tid,rid,key,val){
       cell.setAttribute('data-ver',nver);
     });
   }
+  if (needsReload) await loadRows();
+  if (cc && cc.dup_warn && !sameVal(oldVal, val)) checkDupAfterSave(tid, rid, key, val);
   return res;
 }
 async function patchCell(tr,key,val){
   editing=false;
   try { await saveRowValue(+tr.getAttribute('data-rid'),key,val); }
   catch(e){ if(!e.kbSwitched) toast('保存失败：'+e.message); await loadRows(); }
+}
+
+/* 列配置了「重复值提示」时，保存后跨主表/兄弟副本查重；命中只提示、不回滚保存。
+   红色闪烁加在刚填写的格子上，3 秒后自动消失。 */
+function flashDupCell(rid, key) {
+  var td = document.querySelector('#tbody tr[data-rid="' + rid + '"] td[data-f="' + CSS.escape(key) + '"]');
+  if (!td) return;
+  if (td._dupTimer) window.clearTimeout(td._dupTimer);
+  td.classList.remove('cell-dup');
+  void td.offsetWidth;
+  td.classList.add('cell-dup');
+  // 动画 1s × 3 次（共 3s），留 200ms 余量后再摘类，避免提前截断。
+  td._dupTimer = window.setTimeout(function(){ td.classList.remove('cell-dup'); }, 3200);
+}
+async function checkDupAfterSave(tid, rid, key, val) {
+  var c = colByKey(key);
+  if (!c || !c.dup_warn) return;
+  if (val === null || val === undefined || val === '' || (Array.isArray(val) && !val.length)) return;
+  try {
+    var raw = (typeof val === 'object') ? JSON.stringify(val) : String(val);
+    var url = '/api/tables/' + tid + '/duplicates?key=' + encodeURIComponent(key)
+      + '&value=' + encodeURIComponent(raw) + '&rid=' + encodeURIComponent(rid);
+    var r = await api(url);
+    if (r && r.count > 0) {
+      flashDupCell(rid, key);
+      toast('该列有重复值：' + r.count + ' 行（同列，含其他副本）');
+    }
+  } catch (_) {
+    /* 查重失败不影响已保存的数据 */
+  }
+}
+/* 批量粘贴/填充后的查重：和单格保存共用同一套接口和闪烁。
+   不阻塞写入结果，查重失败也不影响已保存的数据。 */
+function checkDupCells(tid, cells) {
+  (cells || []).forEach(function (x) {
+    if (!x || !x.rid || !x.key) return;
+    checkDupAfterSave(tid, x.rid, x.key, x.val);
+  });
 }
 
 /* ============ 撤销 / 重做（Ctrl+Z / Ctrl+Y） ============

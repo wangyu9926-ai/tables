@@ -688,7 +688,8 @@ function applyRoleUI() {
   var canEdit = !!(t && t.my_role === 'editor');
   var sa = $('sheet-add'), fm = $('field-mgr'), sd = $('sheet-del');
   if (sa) sa.style.display = admin ? '' : 'none';
-  var canFields = admin || !!(ME && ME.can_fields && t && t.my_role === 'editor');
+  // 副本的字段结构跟随主表，不在副本上暴露字段管理。
+  var canFields = !(t && t.replica_of) && (admin || !!(ME && ME.can_fields && t && t.my_role === 'editor'));
   if (fm) fm.style.display = canFields ? '' : 'none';
   if (sd) sd.style.display = admin ? '' : 'none';
 }

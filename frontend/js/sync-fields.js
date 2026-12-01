@@ -174,6 +174,8 @@ function openSyncMgr() {
 function openFieldMgr() {
   var t = curTable();
   if (!t) return;
+  // 副本的字段结构由主表维护；副本只同步字段和数据，不单独改结构。
+  if (t.replica_of) { toast('副本的字段结构请到主表修改'); return; }
   if (!(ME && (ME.role === 'admin' || (ME.can_fields && t.my_role === 'editor')))) {
     toast('没有字段管理权限'); return;
   }
@@ -181,9 +183,11 @@ function openFieldMgr() {
   var rows = cols.map(function(c,i){
     var fexpr=(c.type==='formula'&&c.expr)
       ? '<span class="fm-expr" title="公式：'+esc(c.expr)+'">'+esc(c.expr)+'</span>' : '';
+    var dupBadge=c.dup_warn?'<span class="fm-dup" title="已开启重复值提示">重复</span>':'';
     return '<div class="fm-row'+(c.hidden?' off':'')+'" data-id="'+c.id+'" data-i="'+i+'">'
       + '<input type="checkbox"'+(c.hidden?'':' checked')+' tabindex="-1">'
       + '<span class="fm-name" title="'+esc(c.label)+'">'+esc(c.label)+(c.type==='formula'?' <span style="color:var(--purple)">ƒ</span>':'')+'</span>'
+      + dupBadge
       + fexpr
       + '<span class="fm-type">'+esc(TYPE_LABEL[c.type]||c.type)+'</span>'
       + '<span class="fm-ud">'
@@ -288,6 +292,10 @@ function openColumnEdit(cid) {
   modal(c?('编辑字段 · '+c.label):'新增字段',
     '<div class="frm"><label>字段名称</label><input id="ce-label" value="'+esc(c?c.label:'')+'" placeholder="例如：千次互动成本"></div>'
     + '<div class="frm"><label>类型</label><select id="ce-type">'+typeOpts+'</select></div>'
+    + '<div class="frm dup-opt-wrap" id="ce-dup-wrap"><label class="dup-opt">'
+    + '<span class="dup-opt-title">重复值提示</span>'
+    + '<span class="dup-switch"><input type="checkbox" id="ce-dup"><span class="dup-slider"></span></span>'
+    + '</label></div>'
     + '<div class="frm" id="ce-expr-wrap" style="display:none"><label>公式表达式</label>'
     + '<textarea id="ce-expr" placeholder="ROUND({合作金额}/IF({总互动}=0,1,{总互动})*1000,2)">'+esc(c&&c.expr||'')+'</textarea>'
     + '<div class="xt-box"><div class="xt-title">引用其他表（同项目）</div>'
@@ -310,6 +318,19 @@ function openColumnEdit(cid) {
     '<button class="btn" id="ce-cancel">取消</button><button class="btn btn-primary" id="ce-ok">保存</button>',
     function(){
       var optBox = $('ce-opt-rows');
+      // 开关颜色直接写内联样式，避免旧 CSS/缓存导致 checked 样式不生效。
+      var dupCb = $('ce-dup');
+      function paintDupSwitch() {
+        var sl = dupCb && dupCb.nextElementSibling;
+        if (!sl) return;
+        sl.style.background = dupCb.checked ? '#2f6fed' : '#c9ced8';
+        sl.classList.toggle('on', !!dupCb.checked);
+      }
+      if (dupCb) {
+        dupCb.checked = !!(c && c.dup_warn);
+        dupCb.onchange = paintDupSwitch;
+        paintDupSwitch();
+      }
       function paintColor(sel){
         var i = sel.value === '' ? null : +sel.value;
         if (i === null) { sel.style.background='var(--gray-100)'; sel.style.color='var(--text-2)'; }
@@ -350,6 +371,7 @@ function openColumnEdit(cid) {
         var ty = $('ce-type').value;
         $('ce-expr-wrap').style.display = ty==='formula'?'':'none';
         $('ce-opts-wrap').style.display = (ty==='select'||ty==='multiselect')?'':'none';
+        $('ce-dup-wrap').style.display = (ty==='formula'||ty==='image')?'none':'';
         if(ty==='formula') preview();
       }
       $('ce-type').onchange=sync; sync();
@@ -430,7 +452,8 @@ function openColumnEdit(cid) {
                    expr:$('ce-expr').value.trim()||null,
                    options:null,
                    option_colors:Object.keys(colors).length?colors:null,
-                   required:c ? !!c.required : false, hidden:c ? !!c.hidden : false, sort:c?c.sort:null };
+                   required:c ? !!c.required : false, hidden:c ? !!c.hidden : false,
+                   dup_warn:!!$('ce-dup').checked, sort:c?c.sort:null };
         var et=$('ce-type').value;
         if(et==='select'||et==='multiselect'){
           body.options=labels.length?labels:null;

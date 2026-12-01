@@ -419,7 +419,8 @@ function showCtxMenu(x, y, items) {
 }
 async function insertRowAt(rid, where) {
   try {
-    var body = { data: {} };
+    var seed = (typeof filterSeedData === 'function') ? filterSeedData() : {};
+    var body = { data: seed };
     body[where === 'before' ? 'before_id' : 'after_id'] = rid;
     var res = await api('/api/tables/' + state.tid + '/rows', 'POST', body);
     if (state.size > 0 && res.pos) state.page = Math.max(1, Math.ceil(res.pos / state.size));
@@ -427,7 +428,8 @@ async function insertRowAt(rid, where) {
     await loadRows();
     var tr = await waitRowEl(res.id, 1200);
     if (tr) focusRowEl(res.id);
-    toast(where === 'before' ? '已在上方插入一行' : '已在下方插入一行');
+    var seeded = Object.keys(seed).length;
+    toast((where === 'before' ? '已在上方插入一行' : '已在下方插入一行') + (seeded ? '，并按筛选填入 ' + seeded + ' 个字段' : ''));
   } catch (e) { toast('插入失败：' + e.message); }
 }
 async function copyRow(rid) {

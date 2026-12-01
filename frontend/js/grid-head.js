@@ -8,7 +8,7 @@ function defW(c){
   return Math.min(260,Math.max(96,base,byLabel));
 }
 function renderColgroup(){
-  var t=curTable(); var html='<col style="width:72px">';
+  var t=curTable(); var html='<col style="width:96px">';   // 行号到 4-5 位时不能被固定列宽裁掉
   curCols().forEach(function(c){ var s=colWStore()[t.id+'|'+c.key]; html+='<col data-c="'+esc(c.key)+'" style="width:'+Math.max(96,(s||defW(c)))+'px">'; });
   html+='<col style="width:'+(canEditRows()?56:40)+'px">';
   $('colgroup').innerHTML=html;
@@ -243,7 +243,7 @@ window.addEventListener('resize', closeViewMenu);
 function renderHead(){
   renderColgroup();
   var t=curTable(), cols=curCols();
-  var html='<tr><th style="width:72px;cursor:default">#</th>';
+  var html='<tr><th style="width:96px;cursor:default">#</th>';
   cols.forEach(function(c){
     var sorted = state.sort===c.key;
     var arrow=sorted?'<span class="th-sort">'+(state.dir===1?'▲':'▼')+'</span>':'';

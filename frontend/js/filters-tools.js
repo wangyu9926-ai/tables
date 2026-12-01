@@ -574,14 +574,12 @@ function focusRowEl(rid) {
 $('btn-add-row').onclick = async function () {
   if (!state.tid) { toast('请先打开一张表'); return; }
   try {
-    var res = await api('/api/tables/' + state.tid + '/rows', 'POST', { data: {} });
+    // 副本新增行：先把当前筛选里可正向赋值的条件写进新行，避免新增后立刻被筛掉
+    var seed = filterSeedData();
+    var res = await api('/api/tables/' + state.tid + '/rows', 'POST', { data: seed });
     var rid = res && res.id;
     var hadView = !!(state.kw || state.sort || Object.keys(state.filters).length);
-    if (hadView) {
-      state.kw = ''; $('kw').value = '';
-      state.sort = ''; state.dir = 1; state.filters = Object.create(null);
-      closeFilterPop();
-    }
+    var seeded = Object.keys(seed).length;
     var t = curTable();
     var cnt = ((t && t.count) || 0) + 1;
     state.page = state.size > 0 ? Math.max(1, Math.ceil(cnt / state.size)) : 1;
@@ -595,9 +593,11 @@ $('btn-add-row').onclick = async function () {
     }
     if (tr) {
       focusRowEl(rid);
-      toast(hadView ? '已添加并定位到新行（已清除筛选/排序）' : '已添加一行，已定位');
+      toast(seeded ? ('已添加一行，并按当前筛选填入 ' + seeded + ' 个字段')
+                   : (hadView ? '已添加并定位到新行' : '已添加一行，已定位'));
     } else {
-      toast('已新增一行，请翻到最后一页查看');
+      toast(seeded ? ('已新增一行（已按筛选填入 ' + seeded + ' 个字段），当前视图可能仍未命中，请查看筛选条件')
+                   : '已新增一行，请翻到最后一页查看');
     }
   } catch (e) { toast('新增失败：' + e.message); }
 };

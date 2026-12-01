@@ -415,9 +415,36 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
             kb_sync.source_ids(tid, ids)
         except Exception as e:
             print(f'[sync] bulk update hook failed: {e!r}', flush=True)
+    # 批量粘贴/填充不会经过单行 update_row/create_row，必须在这里补副本→主表回写。
+    # 有 link 的镜像行回写主表已有行；副本本地新行补建主表行并建立 link。
+    reverse_back, reverse_errors = 0, []
+    if kb_sync.is_master(tid):
+        for r in updated:
+            changed = list((r.get('changed') or {}).keys())
+            if not changed:
+                continue
+            try:
+                if kb_sync.links_for_target_row(tid, r['id']):
+                    reverse_back += int(kb_sync.reverse_update(
+                        tid, r['id'], r['data'], changed, actor=actor) or 0)
+                else:
+                    reverse_back += int(kb_sync.reverse_create(
+                        tid, r['id'], r['data'], actor=actor) or 0)
+            except Exception as e:
+                reverse_errors.append({'id': r['id'], 'error': str(e)[:300]})
+                print(f'[sync] bulk reverse update failed rid={r["id"]}: {e!r}', flush=True)
+        for r in created:
+            try:
+                reverse_back += int(kb_sync.reverse_create(
+                    tid, r['id'], r['data'], actor=actor) or 0)
+            except Exception as e:
+                reverse_errors.append({'id': r['id'], 'error': str(e)[:300]})
+                print(f'[sync] bulk reverse create failed rid={r["id"]}: {e!r}', flush=True)
     request.state.kb_inserted = len(created)      # 缓存只失效这张表并补上行数
     return _json_response(_json_safe_numbers({'ok': True, 'updated': len(updated), 'created': created,
-                                              'conflicts': conflicts, 'errors': errors}))
+                                              'conflicts': conflicts, 'errors': errors,
+                                              'synced_back': reverse_back,
+                                              'sync_errors': reverse_errors}))
 
 @router.post("/api/tables/{tid}/rows")
 def create_row(tid: int, req: RowReq):
@@ -481,8 +508,18 @@ def create_row(tid: int, req: RowReq):
         kb_sync.source_event(tid, rid, 'upsert')
     except Exception as e:
         print(f'[sync] create_row hook failed: {e!r}', flush=True)
+    back, sync_error = 0, ''
+    if kb_sync.is_master(tid):
+        try:
+            back = kb_sync.reverse_create(
+                tid, rid, clean, actor=((AUTH_USER.get() or {}).get('username') or '')
+            )
+        except Exception as e:
+            sync_error = str(e)[:300]
+            print(f'[sync] reverse_create failed: {e!r}', flush=True)
     kb_changes.bump(tid, 'insert', [rid], ((AUTH_USER.get() or {}).get('username') or ''))
-    return {'ok': True, 'id': rid, 'ver': 1, 'pos': pos}
+    return {'ok': True, 'id': rid, 'ver': 1, 'pos': pos,
+            'synced_back': back, 'sync_error': sync_error}
 
 @router.post("/api/tables/{tid}/rows/{rid}/move")
 def move_row(tid: int, rid: int, req: RowMoveReq):
@@ -607,19 +644,27 @@ def update_row(tid: int, rid: int, req: RowReq):
     actor = ((AUTH_USER.get() or {}).get('username') or '')
     kb_changes.bump(tid, 'update', [rid], actor)
     # 总表（镜像行）被改：把映射字段的值回写子表。只有带链接的镜像行才回写，总表自己新增的行不动子表。
-    back = 0
+    back, sync_error = 0, ''
     if kb_sync.is_master(tid):
         try:
-            back = kb_sync.reverse_update(tid, rid, merged,
-                                          [k for k in patch if old.get(k) != patch[k]], actor=actor)
+            # 有链接：回写主表已有行；没有链接：这是副本本地行，第一次编辑时补建主表行，
+            # 否则用户会感觉“在副本改了但汇总一直不变”（新行/本地行以前被设计成不回写）。
+            if kb_sync.links_for_target_row(tid, rid):
+                back = kb_sync.reverse_update(
+                    tid, rid, merged,
+                    [k for k in patch if old.get(k) != patch[k]], actor=actor
+                )
+            else:
+                back = kb_sync.reverse_create(tid, rid, merged, actor=actor)
         except Exception as e:
-            print(f'[sync] reverse_update failed: {e!r}', flush=True)
+            sync_error = str(e)[:300]
+            print(f'[sync] reverse sync failed: {e!r}', flush=True)
     # 传 project：跨表函数（SUMIF/LOOKUP…）只有带上它才可用，否则这一行里的跨表公式会算成空，
     # 用户刚改一格就看到同行的跨表列变成“—”，刷新才回来。
     # 跨表索引是按数据库里的行建的，本表这一行刚改过：引用本表的公式（COUNTIF 本表）要按新值算，
     # 所以先把本表的索引作废（中间件在响应之后还会再作废一次，重复无害）。
     invalidate_xt_table(tid)
-    return {'ok': True, 'ver': newver, 'synced_back': back,
+    return {'ok': True, 'ver': newver, 'synced_back': back, 'sync_error': sync_error,
             'row': _json_safe_numbers(compute_formulas(merged, cols, _t.get('project') or ''))}
 
 @router.delete("/api/tables/{tid}/rows/{rid}")

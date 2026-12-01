@@ -130,7 +130,7 @@ def create_replica(tid: int, req: ReplicaReq):
         ex("DELETE FROM kb_column WHERE table_id=%s", (stale['id'],))
         ex("DELETE FROM kb_row WHERE table_id=%s", (stale['id'],))
         ex("DELETE FROM kb_table WHERE id=%s", (stale['id'],))
-    cols = q("SELECT `key`,label,type,options,option_colors,expr,width,sort,required,hidden "
+    cols = q("SELECT `key`,label,type,options,option_colors,expr,width,sort,required,hidden,dup_warn "
              "FROM kb_column WHERE table_id=%s AND deleted=0 ORDER BY sort,id", (master_tid,))
     if not cols:
         raise HTTPException(400, '主表还没有列，无法建立副本')
@@ -147,9 +147,9 @@ def create_replica(tid: int, req: ReplicaReq):
         raise HTTPException(409, '表「%s」已存在，换个名字' % name)
     for c in cols:
         ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,"
-           "required,hidden) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+           "required,hidden,dup_warn) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
            (new_id, c['key'], c['label'], c['type'], c['options'], c['option_colors'],
-            c['expr'], c['width'], c['sort'], c['required'], c['hidden']))
+            c['expr'], c['width'], c['sort'], c['required'], c['hidden'], c.get('dup_warn') or 0))
 
     # 主表的团队视图（shared=1）一并复制给副本：筛选等视图别人也能直接用
     actor0 = (AUTH_USER.get() or {}).get('uid') or 0
@@ -268,7 +268,7 @@ def _family(tid):
 
 
 def _col_def(tid, key):
-    return q("SELECT `key`,label,type,options,option_colors,expr,width,sort,required,hidden "
+    return q("SELECT `key`,label,type,options,option_colors,expr,width,sort,required,hidden,dup_warn "
              "FROM kb_column WHERE table_id=%s AND `key`=%s AND deleted=0", (tid, key), one=True)
 
 
@@ -276,14 +276,14 @@ def _upsert_col(tid, d):
     row = q("SELECT id FROM kb_column WHERE table_id=%s AND `key`=%s", (tid, d['key']), one=True)
     if row:
         ex("UPDATE kb_column SET deleted=0,label=%s,type=%s,options=%s,option_colors=%s,expr=%s,"
-           "width=%s,sort=%s,required=%s,hidden=%s WHERE id=%s",
+           "width=%s,sort=%s,required=%s,hidden=%s,dup_warn=%s WHERE id=%s",
            (d['label'], d['type'], d['options'], d['option_colors'], d['expr'], d['width'],
-            d['sort'], d['required'], d['hidden'], row['id']))
+            d['sort'], d['required'], d['hidden'], d.get('dup_warn') or 0, row['id']))
         return 'updated'
     ex("INSERT INTO kb_column(table_id,`key`,label,type,options,option_colors,expr,width,sort,"
-       "required,hidden) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+       "required,hidden,dup_warn) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
        (tid, d['key'], d['label'], d['type'], d['options'], d['option_colors'], d['expr'],
-        d['width'], d['sort'], d['required'], d['hidden']))
+        d['width'], d['sort'], d['required'], d['hidden'], d.get('dup_warn') or 0))
     return 'created'
 
 

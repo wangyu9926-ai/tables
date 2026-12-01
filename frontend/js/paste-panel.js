@@ -54,10 +54,23 @@ function pasteMatrix(td, text) {
       var r = await bulkRows(items);
       if (cells.length) undoPush({ tid: state.tid, label: '粘贴 ' + cells.length + ' 格', cells: cells });
       await loadRows();
+      // 批量粘贴不经过单格保存：现有格和新建格都要补查重、补闪烁。
+      var dupCells = cells.map(function (c) {
+        return { rid: c.rid, key: c.key, val: c.new };
+      });
+      (r.created || []).forEach(function (cr) {
+        var d = cr.data || {};
+        Object.keys(d).forEach(function (k) {
+          dupCells.push({ rid: cr.id, key: k, val: d[k] });
+        });
+      });
+      checkDupCells(state.tid, dupCells);
       var bad = (r.conflicts || []).length + (r.errors || []).length;
+      var backBad = (r.sync_errors || []).length;
       var msg = '已粘贴 ' + n + ' 格';
       if (made) msg += '，新建 ' + made + ' 行';
       if (bad) msg += '，' + bad + ' 行没成功（可能别人刚改过）';
+      if (backBad) msg += '，' + backBad + ' 行回写汇总失败';
       toast(msg);
     } catch (e) { toast('粘贴失败：' + e.message); }
     hideBusy();

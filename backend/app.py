@@ -54,6 +54,8 @@ from backend.modules import columns as _mod_columns          # noqa: E402
 app.include_router(_mod_columns.router)
 from backend.modules import rows as _mod_rows          # noqa: E402
 app.include_router(_mod_rows.router)
+from backend.modules import duplicates as _mod_duplicates  # noqa: E402
+app.include_router(_mod_duplicates.router)
 from backend.modules import events as _mod_events          # noqa: E402
 app.include_router(_mod_events.router)
 from backend.modules import comments as _mod_comments          # noqa: E402
