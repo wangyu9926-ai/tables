@@ -589,7 +589,31 @@ $('btn-add-row').onclick = async function () {
     var t = curTable();
     if (t) t.count = ((t.count || 0) + 1);       // 先本地补行数，不等元信息往返
     if (state.size > 0) state.page = Math.max(1, Math.ceil((t ? t.count : 1) / state.size));
-    // 直接重取当前页，不能只等 SSE 推回来；否则按钮会先卡 700ms 才尝试定位。
+    // 无视图或筛选值能种进新行时，先本地落一行；后台再和服务器对齐。
+    var canOptimistic = !state.sort && !state.kw
+      && (!Object.keys(state.filters || {}).length || seeded)
+      && GRID && GRID.d && Array.isArray(GRID.d.rows);
+    if (canOptimistic) {
+      var now = new Date().toISOString();
+      var localRow = { id: rid, data: seed, ver: res.ver || 1, created_at: now, updated_at: now };
+      GRID.d.rows.push(localRow);
+      GRID.d.total = (GRID.d.total || 0) + 1;
+      delete ROWS_CACHE[curRowsKey(state.tid)];
+      renderRows(GRID.d);
+      toast(seeded ? ('已添加一行，并按当前筛选填入 ' + seeded + ' 个字段')
+                   : (hadView ? '已添加并定位到新行' : '已添加一行，已定位'));
+      focusRowEl(rid);
+      var syncLater = function () {
+        if (typeof liveBusy === 'function' && liveBusy()) { setTimeout(syncLater, 450); return; }
+        delete ROWS_CACHE[curRowsKey(state.tid)];
+        loadRows().then(function () {
+          if (typeof refreshMeta === 'function') refreshMeta(state.tid).catch(function () {});
+        }, function () {});
+      };
+      setTimeout(syncLater, 450);
+      return;
+    }
+    // 有搜索/排序/筛选且无法本地预览时，走完整重载。
     delete ROWS_CACHE[curRowsKey(state.tid)];
     await loadRows();
     var tr = await waitRowEl(rid, 1200);
