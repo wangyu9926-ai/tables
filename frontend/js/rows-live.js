@@ -940,9 +940,8 @@ function initTbodyEvents() {
         return;
       }
       selectCell(td, e.shiftKey);
-      // 单击直接进入编辑（和 Excel / 之前的使用习惯一致）；带 Shift 时只扩选，
-      // 拖选结束的 click 已在上面按 SEL_MOVED 拦掉。
-      if (!e.shiftKey) openEdit(td, null, e);
+      // 单击只选中，不弹出输入框/光标；双击才进入带光标的编辑。
+      // 单击后直接打字仍由上面的 keydown 处理（会打开编辑并显示光标）。
     }
   });
   tb.addEventListener('dblclick', function (e) {
