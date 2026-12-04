@@ -1154,9 +1154,17 @@ body:not(.in-table):not(.in-analysis) #sidebar { display:none; }
 #table-menu .tm-sep { height:1px; margin:4px 6px; background:var(--border-soft); }
 .tb-more { display:none; align-items:center; gap:4px; }
 /* 右键菜单（表格行 / 表头） */
-.ctx-menu { position:fixed; z-index:160; min-width:180px; padding:5px; background:var(--panel);
+.ctx-menu { position:fixed; z-index:160; min-width:250px; padding:5px; background:var(--panel);
   border:1px solid var(--border); border-radius:9px; box-shadow:0 14px 36px -8px rgba(23,29,41,.24);
   animation:pop .12s cubic-bezier(.2,.8,.3,1); }
+.ctx-insert { display:flex; align-items:center; gap:6px; padding:3px 6px 3px 10px; min-height:34px; }
+.ctx-insert-label { flex:1; color:var(--text-2); font-size:var(--fs-md); white-space:nowrap; }
+.ctx-insert-n { width:54px; height:26px; padding:0 6px; border:1px solid var(--border); border-radius:5px;
+  background:var(--panel); color:var(--text); font:inherit; font-size:var(--fs-sm); text-align:center; }
+.ctx-insert-n:focus { outline:none; border-color:var(--primary); box-shadow:0 0 0 2px rgba(51,112,255,.12); }
+.ctx-insert-go { height:26px; padding:0 9px; border:0; border-radius:5px; background:var(--primary-light);
+  color:var(--primary); font:inherit; font-size:var(--fs-sm); cursor:pointer; white-space:nowrap; }
+.ctx-insert-go:hover { background:#DCE8FF; }
 .ctx-item { display:flex; align-items:center; gap:8px; width:100%; height:32px; padding:0 10px; border:0;
   border-radius:6px; background:transparent; color:var(--text-2); font-size:var(--fs-md); font-family:var(--font-ui);
   text-align:left; cursor:pointer; white-space:nowrap; }

@@ -400,6 +400,13 @@ function showCtxMenu(x, y, items) {
   var m = document.createElement('div'); m.className = 'ctx-menu';
   m.innerHTML = items.map(function (it, i) {
     if (it.sep) return '<div class="ctx-sep"></div>';
+    if (it.insert) {
+      return '<div class="ctx-insert">'
+        + '<span class="ctx-insert-label">' + esc(it.label) + '</span>'
+        + '<input class="ctx-insert-n" data-ins-n="' + i + '" type="number" min="1" max="200" value="1" inputmode="numeric">'
+        + '<button class="ctx-insert-go" type="button" data-ins-go="' + i + '">插入</button>'
+        + '</div>';
+    }
     return '<button type="button" class="ctx-item' + (it.danger ? ' danger' : '') + '" data-i="' + i + '">'
       + '<span>' + esc(it.label) + '</span></button>';
   }).join('');
@@ -407,6 +414,26 @@ function showCtxMenu(x, y, items) {
   var r = m.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
   m.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
+  m.querySelectorAll('[data-ins-go]').forEach(function (b) {
+    b.onclick = function (e) {
+      e.stopPropagation();
+      var it = items[+b.getAttribute('data-ins-go')];
+      var wrap = b.closest('.ctx-insert');
+      var inp = wrap && wrap.querySelector('.ctx-insert-n');
+      var n = Math.max(1, Math.min(200, parseInt(inp && inp.value, 10) || 1));
+      closeCtxMenu();
+      doInsertRows(it.rid, it.where, n);
+    };
+  });
+  m.querySelectorAll('.ctx-insert-n').forEach(function (inp) {
+    inp.onclick = function (e) { e.stopPropagation(); };
+    inp.onkeydown = function (e) {
+      if (e.key === 'Enter') {
+        var go = inp.closest('.ctx-insert').querySelector('[data-ins-go]');
+        if (go) go.click();
+      }
+    };
+  });
   m.querySelectorAll('[data-i]').forEach(function (b) {
     b.onclick = function (e) {
       e.stopPropagation();
@@ -416,27 +443,6 @@ function showCtxMenu(x, y, items) {
     };
   });
   CTX = m;
-}
-async function insertRowAt(rid, where) {
-  var t = curTable();
-  if (!t) return;
-  modal('插入多行 · ' + (where === 'before' ? '上方' : '下方'),
-    '<div class="frm"><label>插入几行</label>'
-    + '<input id="ins-count" type="number" min="1" max="200" step="1" value="1" inputmode="numeric"></div>'
-    + '<div class="hint">默认 1 行，最多 200 行；按输入顺序连续插入。</div>',
-    '<button class="btn" id="ins-cancel">取消</button>'
-    + '<button class="btn btn-primary" id="ins-ok">插入</button>',
-    function () {
-      $('ins-cancel').onclick = closeModal;
-      $('ins-count').focus();
-      $('ins-count').select();
-      $('ins-ok').onclick = async function () {
-        var n = Math.max(1, Math.min(200, parseInt($('ins-count').value, 10) || 1));
-        closeModal();
-        await doInsertRows(rid, where, n);
-      };
-      $('ins-count').onkeydown = function (e) { if (e.key === 'Enter') $('ins-ok').click(); };
-    });
 }
 async function doInsertRows(rid, where, count) {
   var seed = (typeof filterSeedData === 'function') ? filterSeedData() : {};
@@ -527,8 +533,8 @@ function initCtxMenus() {
       items.push({ label: '上移一行', fn: function () { moveRowTo(rid, { offset: -1 }, '已上移一行'); } });
       items.push({ label: '下移一行', fn: function () { moveRowTo(rid, { offset: 1 }, '已下移一行'); } });
       items.push({ sep: true });
-      items.push({ label: '在上方插入多行…', fn: function () { insertRowAt(rid, 'before'); } });
-      items.push({ label: '在下方插入多行…', fn: function () { insertRowAt(rid, 'after'); } });
+      items.push({ insert: true, where: 'before', rid: rid, label: '在上方插入' });
+      items.push({ insert: true, where: 'after', rid: rid, label: '在下方插入' });
       items.push({ label: '复制这一行', fn: function () { copyRow(rid); } });
       items.push({ sep: true });
     }
