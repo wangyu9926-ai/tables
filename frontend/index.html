@@ -379,10 +379,10 @@ body.resizing { cursor:col-resize !important; user-select:none; }
 /* 分页 */
 .pager { display:flex; align-items:center; justify-content:flex-end; gap:4px; padding:8px 4px; font-size:var(--fs-md); color:var(--text-2); }
 .scroll-bottom { position:fixed; right:24px; bottom:24px; z-index:80; width:42px; height:42px;
-  display:flex; align-items:center; justify-content:center; padding:0; border:0; border-radius:50%;
-  background:var(--primary); color:#fff; box-shadow:0 6px 18px rgba(29,33,41,.22);
-  cursor:pointer; transition:transform .15s ease, box-shadow .15s ease, opacity .15s ease; }
-.scroll-bottom:hover { transform:translateY(-2px); box-shadow:0 8px 22px rgba(29,33,41,.28); }
+  display:flex; align-items:center; justify-content:center; padding:0; border:1px solid #C9D6F2; border-radius:50%;
+  background:var(--primary-light); color:var(--primary); box-shadow:0 4px 12px rgba(29,33,41,.12);
+  cursor:pointer; transition:transform .15s ease, box-shadow .15s ease, background .15s ease; }
+.scroll-bottom:hover { transform:translateY(-2px); background:#DCE8FF; box-shadow:0 6px 16px rgba(29,33,41,.18); }
 .scroll-bottom:active { transform:translateY(0); }
 @media (max-width:860px) { .scroll-bottom { right:16px; bottom:16px; width:40px; height:40px; } }
 .pg-total { margin-left:10px; color:var(--text-3); font-size:var(--fs-sm); font-variant-numeric:tabular-nums; }
