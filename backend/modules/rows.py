@@ -17,6 +17,11 @@ class RowMoveReq(BaseModel):
     after_id: int | None = None    # 拖到这一行之后
     offset: int | None = None      # 或：相对当前位置移动 -1 / +1（右键“上移/下移”）
 
+class RowBulkMoveReq(BaseModel):
+    ids: list[int]                 # 要整体拖动的一组行（保持它们当前的相对顺序）
+    before_id: int | None = None
+    after_id: int | None = None
+
 @router.get("/api/tables/{tid}/rows")
 def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
               sort: str = '', dir: str = 'asc', filters: str = ''):
@@ -294,9 +299,6 @@ def rows_by_ids(tid: int, ids: str = ''):
 class RowBulkReq(BaseModel):
     rows: list      # [{id?, data, ver?}]：带 id 走更新（ver 乐观锁），不带 id 就新建
 
-class RowBulkDeleteReq(BaseModel):
-    ids: list[int]  # 本次勾选的行 id；最多 500 条
-
 @router.post("/api/tables/{tid}/rows/bulk")
 def rows_bulk(tid: int, req: RowBulkReq, request: Request):
     """粘贴大块内容 / 清空选区 / 填充柄：一次请求改多行或补建缺少的行。
@@ -450,35 +452,6 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
                                               'synced_back': reverse_back,
                                               'sync_errors': reverse_errors}))
 
-@router.post("/api/tables/{tid}/rows/bulk-delete")
-def rows_bulk_delete(tid: int, req: RowBulkDeleteReq):
-    """勾选多行后批量删除。逐行复用单行删除的审计/图片回收/副本回写逻辑；
-    某一行失败只影响这一行，响应里把失败 id 和原因带回去。"""
-    _t = _need(tid)
-    need_table(tid, _t.get('project') or '', write=True)
-    ids = []
-    for raw in req.ids or []:
-        try:
-            rid = int(raw)
-        except (TypeError, ValueError):
-            continue
-        if rid > 0 and rid not in ids:
-            ids.append(rid)
-    if not ids:
-        raise HTTPException(400, 'ids 需要 1~500 个有效行 id')
-    if len(ids) > 500:
-        raise HTTPException(400, '一次最多删除 500 行')
-    deleted, errors = [], []
-    for rid in ids:
-        try:
-            delete_row(tid, rid)
-            deleted.append(rid)
-        except HTTPException as e:
-            errors.append({'id': rid, 'detail': str(e.detail)[:300]})
-        except Exception as e:
-            errors.append({'id': rid, 'detail': str(e)[:300]})
-    return {'ok': True, 'deleted': deleted, 'errors': errors}
-
 @router.post("/api/tables/{tid}/rows")
 def create_row(tid: int, req: RowReq):
     _t = _need(tid)
@@ -564,6 +537,83 @@ def create_row(tid: int, req: RowReq):
     kb_changes.bump(tid, 'insert', [rid], ((AUTH_USER.get() or {}).get('username') or ''))
     return {'ok': True, 'id': rid, 'ver': 1, 'pos': pos,
             'synced_back': back, 'sync_error': sync_error}
+
+@router.post("/api/tables/{tid}/rows/bulk-move")
+def move_rows(tid: int, req: RowBulkMoveReq):
+    """把勾选的一组行整体拖到目标行前/后，保持组内当前顺序。
+    行序是表数据的一部分，所有人可见；按列排序时前端不会调用这里。"""
+    _t = _need(tid)
+    need_table(tid, _t.get('project') or '', write=True)
+    ids = []
+    for raw in req.ids or []:
+        try:
+            rid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if rid > 0 and rid not in ids:
+            ids.append(rid)
+    if not ids or len(ids) > 500:
+        raise HTTPException(400, 'ids 需要 1~500 个有效行 id')
+    if bool(req.before_id) == bool(req.after_id):
+        raise HTTPException(400, 'before_id / after_id 必须且只能给一个')
+
+    con = conn()
+    try:
+        cur = con.cursor()
+        cur.execute("SELECT id,sort,deleted FROM kb_row WHERE table_id=%s ORDER BY sort,id FOR UPDATE",
+                    (tid,))
+        rows = cur.fetchall()
+        vis = [r['id'] for r in rows if not r['deleted']]
+        ids_set = set(ids)
+        if any(x not in vis for x in ids):
+            raise HTTPException(404, '有行不存在或已被删除')
+        block = [x for x in vis if x in ids_set]
+        if len(block) != len(ids):
+            raise HTTPException(404, '有行不存在或已被删除')
+        anchor = req.before_id or req.after_id
+        if anchor in ids_set:
+            raise HTTPException(400, '目标行不能在被拖动的行里')
+        if anchor not in vis:
+            raise HTTPException(404, '目标行不存在')
+        rest = [x for x in vis if x not in ids_set]
+        at = rest.index(anchor)
+        at = at if req.before_id else at + 1
+        new_vis = rest[:at] + block + rest[at:]
+        if new_vis == vis:
+            con.rollback()
+            return {'ok': True, 'pos': vis.index(block[0]) + 1, 'moved': False}
+        # 可见行重新连续编号；软删行不参与视图，保持原 sort 不影响可见顺序。
+        # 一次 FIELD() 更新完，避免几百行逐条 UPDATE 在远程库上把拖动拖慢。
+        marks = ','.join(['%s'] * len(new_vis))
+        cur.execute(
+            "UPDATE kb_row SET sort=FIELD(id," + marks + ") "
+            "WHERE table_id=%s AND id IN (" + marks + ")",
+            tuple(new_vis) + (tid,) + tuple(new_vis),
+        )
+        con.commit()
+    except HTTPException:
+        try:
+            con.rollback()
+        except Exception:
+            pass
+        raise
+    except Exception:
+        try:
+            con.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        con.close()
+
+    pos = new_vis.index(block[0]) + 1
+    audit(tid, block[0], 'move_rows', {
+        'ids': block, 'before_id': req.before_id, 'after_id': req.after_id,
+    })
+    kb_changes.bump(tid, 'move', block, ((AUTH_USER.get() or {}).get('username') or ''))
+    _drop_rows(tid)
+    invalidate_xt_table(tid)
+    return {'ok': True, 'pos': pos, 'moved': True}
 
 @router.post("/api/tables/{tid}/rows/{rid}/move")
 def move_row(tid: int, rid: int, req: RowMoveReq):

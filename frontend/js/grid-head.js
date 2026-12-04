@@ -243,7 +243,7 @@ window.addEventListener('resize', closeViewMenu);
 function renderHead(){
   renderColgroup();
   var t=curTable(), cols=curCols();
-  var html='<tr><th class="sel-col"><input type="checkbox" id="row-select-all" title="全选当前筛选结果" aria-label="全选当前筛选结果"></th>'
+  var html='<tr><th class="sel-col"><input type="checkbox" class="row-check" id="row-select-all" title="全选当前筛选结果" aria-label="全选当前筛选结果"></th>'
     + '<th class="idx-col" style="width:96px;cursor:default">#</th>';
   cols.forEach(function(c){
     var sorted = state.sort===c.key;

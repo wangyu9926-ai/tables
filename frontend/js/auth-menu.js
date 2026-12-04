@@ -540,14 +540,27 @@ async function moveRowTo(rid, body, msg) {
     toast(res.moved === false ? '位置没有变化' : (msg || ('已移动到第 ' + res.pos + ' 行（所有人可见）')));
   } catch (e) { toast('移动失败：' + e.message); }
 }
+async function moveRowsTo(ids, body) {
+  if (state.sort) { toast('正在按列排序，先点表头取消排序再调整顺序'); return; }
+  try {
+    var res = await api('/api/tables/' + state.tid + '/rows/bulk-move', 'POST',
+      { ids: ids, before_id: body.before_id, after_id: body.after_id });
+    if (state.size > 0 && res.pos) state.page = Math.max(1, Math.ceil(res.pos / state.size));
+    await loadRows();
+    var tr = await waitRowEl(ids[0], 1200);
+    if (tr) focusRowEl(ids[0]);
+    toast(res.moved === false ? '位置没有变化' : ('已整体移动 ' + ids.length + ' 行到第 ' + res.pos + ' 行（所有人可见）'));
+  } catch (e) { toast('整体移动失败：' + e.message); }
+}
 function dropLineEl() {
   var el = document.getElementById('row-drop-line');
   if (!el) { el = document.createElement('div'); el.className = 'row-drop-line'; el.id = 'row-drop-line'; document.body.appendChild(el); }
   return el;
 }
 function hideDropLine() { var el = document.getElementById('row-drop-line'); if (el) el.style.display = 'none'; }
-function rowDropTarget(y) {
+function rowDropTarget(y, skipIds) {
   var trs = [].slice.call(document.querySelectorAll('#tbody tr[data-rid]'));
+  if (skipIds) trs = trs.filter(function (tr) { return !skipIds[+tr.getAttribute('data-rid')]; });
   if (!trs.length) return null;
   for (var i = 0; i < trs.length; i++) {
     var r = trs[i].getBoundingClientRect();
@@ -566,18 +579,26 @@ function initRowDrag() {
     var tr = td.closest('tr[data-rid]'); if (!tr) return;
     if (!canEditRows()) return;
     if (state.sort) { toast('正在按列排序，先点表头取消排序再拖动行'); return; }
-    st = { rid: +tr.getAttribute('data-rid'), tr: tr, y: e.clientY, active: false, target: null };
+    var rid = +tr.getAttribute('data-rid');
+    var ids = rowSelHas(rid) ? rowSelIds() : [rid];
+    if (!rowSelHas(rid) && rowSelCount()) clearRowSel();
+    st = { rid: rid, ids: ids, skip: (function (xs) {
+      var o = Object.create(null); xs.forEach(function (x) { o[x] = 1; }); return o;
+    })(ids), tr: tr, y: e.clientY, active: false, target: null };
   });
   tb.addEventListener('pointermove', function (e) {
     if (!st) return;
     if (!st.active) {
       if (Math.abs(e.clientY - st.y) < 6) return;
       st.active = true;
-      st.tr.classList.add('row-drag');
+      st.ids.forEach(function (id) {
+        var tr = document.querySelector('#tbody tr[data-rid="' + id + '"]');
+        if (tr) tr.classList.add('row-drag');
+      });
       hideRowInsert(); closeCtxMenu();
     }
     e.preventDefault();
-    var t = rowDropTarget(e.clientY);
+    var t = rowDropTarget(e.clientY, st.skip);
     var line = dropLineEl();
     if (!t) { hideDropLine(); st.target = null; return; }
     st.target = t;
@@ -591,13 +612,17 @@ function initRowDrag() {
     if (!st) return;
     var cur = st; st = null;
     hideDropLine();
-    cur.tr.classList.remove('row-drag');
+    document.querySelectorAll('#tbody tr.row-drag').forEach(function (tr) { tr.classList.remove('row-drag'); });
     if (!ok || !cur.active || !cur.target) return;
     var targetRid = +cur.target.tr.getAttribute('data-rid');
     if (cur.target.where === 'before') {
-      if (targetRid !== cur.rid) moveRowTo(cur.rid, { before_id: targetRid });
+      if (targetRid !== cur.rid) {
+        if (cur.ids.length > 1) moveRowsTo(cur.ids, { before_id: targetRid });
+        else moveRowTo(cur.rid, { before_id: targetRid });
+      }
     } else {
-      moveRowTo(cur.rid, { after_id: targetRid });
+      if (cur.ids.length > 1) moveRowsTo(cur.ids, { after_id: targetRid });
+      else moveRowTo(cur.rid, { after_id: targetRid });
     }
   }
   document.addEventListener('pointerup', function () { if (st) finish(true); });
