@@ -17,6 +17,29 @@ def _norm_dup(v):
     return str(v).strip()
 
 
+def _same_row_ids(rid):
+    """返回同一条逻辑行的所有镜像 id（主表行 + 各副本行）。
+
+    主表和副本里的同一行 id 不同，但 kb_sync_link 把它们连在一起。
+    查重时必须把这些镜像一起排除，否则在副本里填一个全新的值，
+    主表那一份会被当成“另一个人也填了同样的值”，刚填就爆红。
+    """
+    ids = {int(rid)}
+    for _ in range(4):                    # 主表最多连到若干兄弟副本，闭包几轮就稳定
+        ph = ','.join(['%s'] * len(ids))
+        links = q("SELECT source_rid,target_rid FROM kb_sync_link "
+                  "WHERE source_rid IN (" + ph + ") OR target_rid IN (" + ph + ")",
+                  tuple(ids) + tuple(ids))
+        grown = set(ids)
+        for link in links:
+            grown.add(int(link['source_rid']))
+            grown.add(int(link['target_rid']))
+        if grown == ids:
+            break
+        ids = grown
+    return ids
+
+
 @router.get('/api/tables/{tid}/duplicates')
 def check_duplicate(tid: int, key: str, value: str = '', rid: int | None = None):
     """返回同一「主表 + 兄弟副本」家族里同列同值的其他行数量。
@@ -70,10 +93,11 @@ def check_duplicate(tid: int, key: str, value: str = '', rid: int | None = None)
     placeholders = ','.join(['%s'] * len(allowed))
     rows = q("SELECT id,table_id,data FROM kb_row WHERE table_id IN (" + placeholders + ") AND deleted=0",
              tuple(allowed))
+    same_ids = _same_row_ids(rid) if rid is not None else set()
     count = 0
     hit_tables = set()
     for row in rows:
-        if rid is not None and int(row['id']) == int(rid):
+        if int(row['id']) in same_ids:
             continue
         data = row.get('data')
         if isinstance(data, str):
