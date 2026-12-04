@@ -88,6 +88,7 @@ SCHEMA = [
       ver INT NOT NULL DEFAULT 1,
       sort INT NOT NULL DEFAULT 0,
       deleted TINYINT NOT NULL DEFAULT 0,
+      auto_order TINYINT NOT NULL DEFAULT 0,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       KEY idx_row (table_id, deleted, sort)
@@ -270,6 +271,12 @@ def init_schema():
     if not cur.fetchone()['n']:
         cur.execute("ALTER TABLE kb_column ADD COLUMN dup_warn TINYINT NOT NULL DEFAULT 0 "
                     "COMMENT '1=保存时跨主表/副本查重并闪烁提示' AFTER hidden")
+    # 自动插入顺序：1=「＋行」新增的行，默认排在筛选结果末尾并按初次插入时间排序
+    cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_row' AND COLUMN_NAME='auto_order'")
+    if not cur.fetchone()['n']:
+        cur.execute("ALTER TABLE kb_row ADD COLUMN auto_order TINYINT NOT NULL DEFAULT 0 "
+                    "COMMENT '1=自动新增行，按 created_at 排在筛选结果末尾' AFTER deleted")
     # 分析看板：is_page=1 表示保存为侧栏「数据分析」页面
     cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
                 "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_dashboard' AND COLUMN_NAME='is_page'")

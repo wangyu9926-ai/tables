@@ -581,7 +581,7 @@ def _move_target_after_source_anchor(sync, target_rid, anchor_sort):
        (target, target_rid, sync['target_tid']))
 
 
-def reverse_create(tid, rid, data, actor='', view_filters=None):
+def reverse_create(tid, rid, data, actor='', view_filters=None, auto_order=False):
     """副本里新增/编辑的本地行（kb_sync_link 里没有）第一次回写主表。
 
     以前的规则是「副本本地行不回写」，用户新增/编辑这类行时汇总永远看不到。
@@ -626,8 +626,8 @@ def reverse_create(tid, rid, data, actor='', view_filters=None):
             mx = int(anchor_sort) + 1
             ex("UPDATE kb_row SET sort=sort+1 WHERE table_id=%s AND deleted=0 AND sort>=%s",
                (sync['source_tid'], mx))
-        source_rid = ex("INSERT INTO kb_row(table_id,data,sort) VALUES(%s,%s,%s)",
-                        (sync['source_tid'], jdump(source_data), mx))
+        source_rid = ex("INSERT INTO kb_row(table_id,data,sort,auto_order) VALUES(%s,%s,%s,%s)",
+                        (sync['source_tid'], jdump(source_data), mx, 1 if auto_order else 0))
         ex("INSERT INTO kb_sync_link(sync_id,source_rid,target_rid) VALUES(%s,%s,%s)",
            (sync['id'], source_rid, rid))
         _move_target_after_source_anchor(sync, rid, anchor_sort)

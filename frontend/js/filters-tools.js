@@ -576,7 +576,8 @@ $('btn-add-row').onclick = async function () {
   try {
     // 副本新增行：先把当前筛选里可正向赋值的条件写进新行，避免新增后立刻被筛掉
     var seed = filterSeedData();
-    var res = await api('/api/tables/' + state.tid + '/rows', 'POST', { data: seed, filters: state.filters || {} });
+    var res = await api('/api/tables/' + state.tid + '/rows', 'POST',
+      { data: seed, filters: state.filters || {}, auto_order: true });
     var rid = res && res.id;
     var hadView = !!(state.kw || state.sort || Object.keys(state.filters).length);
     var seeded = Object.keys(seed).length;

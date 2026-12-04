@@ -11,6 +11,7 @@ class RowReq(BaseModel):
     before_id: int | None = None   # 在目标行之前插入（行号悬浮 + 号用）
     after_id: int | None = None    # 在目标行之后插入
     filters: dict | None = None    # 当前视图筛选（副本新增行时用于定位插入点）
+    auto_order: bool = False       # 1=「＋行」自动新增，默认排在筛选结果末尾按插入时间排序
 
 class RowMoveReq(BaseModel):
     before_id: int | None = None   # 拖到这一行之前
@@ -232,6 +233,15 @@ def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
             data_rows = [r for r in data_rows if all(
                 match(r['data'].get(c), s, (bykey.get(c) or {}).get('type') or 'text')
                 for c, s in multi.items() if s)]
+
+    if not sort:
+        # 「＋行」自动新增的行：放在当前筛选结果末尾，按初次插入时间升序；
+        # 老数据/手工插入（auto_order=0）保持原 sort 顺序，不动。
+        auto_rows = [r for r in data_rows if r.get('auto_order')]
+        if auto_rows:
+            old_rows = [r for r in data_rows if not r.get('auto_order')]
+            auto_rows.sort(key=lambda r: (str(r.get('created_at') or ''), int(r.get('id') or 0)))
+            data_rows = old_rows + auto_rows
 
     if sort:
         col = next((c for c in cols if c['key'] == sort), None)
@@ -525,8 +535,8 @@ def create_row(tid: int, req: RowReq):
         else:
             cur.execute("SELECT COALESCE(MAX(sort),0) m FROM kb_row WHERE table_id=%s", (tid,))
             new_sort = int((cur.fetchone() or {}).get('m') or 0) + 1
-        cur.execute("INSERT INTO kb_row(table_id,data,sort) VALUES(%s,%s,%s)",
-                    (tid, jdump(clean), new_sort))
+        cur.execute("INSERT INTO kb_row(table_id,data,sort,auto_order) VALUES(%s,%s,%s,%s)",
+                    (tid, jdump(clean), new_sort, 1 if req.auto_order else 0))
         rid = cur.lastrowid
         con.commit()
     except Exception:
@@ -561,7 +571,7 @@ def create_row(tid: int, req: RowReq):
         try:
             back = kb_sync.reverse_create(
                 tid, rid, clean, actor=((AUTH_USER.get() or {}).get('username') or ''),
-                view_filters=req.filters
+                view_filters=req.filters, auto_order=req.auto_order
             )
         except Exception as e:
             sync_error = str(e)[:300]
@@ -638,7 +648,15 @@ def move_rows(tid: int, req: RowBulkMoveReq):
     finally:
         con.close()
 
+    # 手工拖动过的行不再参与“按插入时间自动排到末尾”
     pos = new_vis.index(block[0]) + 1
+    if block:
+        ph = ','.join(['%s'] * len(block))
+        try:
+            ex("UPDATE kb_row SET auto_order=0 WHERE table_id=%s AND id IN (" + ph + ")",
+               tuple([tid] + block))
+        except Exception:
+            pass
     audit(tid, block[0], 'move_rows', {
         'ids': block, 'before_id': req.before_id, 'after_id': req.after_id,
     })
@@ -713,6 +731,11 @@ def move_row(tid: int, rid: int, req: RowMoveReq):
         raise
     finally:
         con.close()
+    if changed:
+        try:
+            ex("UPDATE kb_row SET auto_order=0 WHERE id=%s AND table_id=%s", (rid, tid))
+        except Exception:
+            pass
     audit(tid, rid, 'move_row', {'from': old_vi + 1, 'to': tgt_vi + 1})
     kb_changes.bump(tid, 'move', [rid], ((AUTH_USER.get() or {}).get('username') or ''))
     _drop_rows(tid)

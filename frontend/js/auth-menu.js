@@ -418,19 +418,54 @@ function showCtxMenu(x, y, items) {
   CTX = m;
 }
 async function insertRowAt(rid, where) {
+  var t = curTable();
+  if (!t) return;
+  modal('插入多行 · ' + (where === 'before' ? '上方' : '下方'),
+    '<div class="frm"><label>插入几行</label>'
+    + '<input id="ins-count" type="number" min="1" max="200" step="1" value="1" inputmode="numeric"></div>'
+    + '<div class="hint">默认 1 行，最多 200 行；按输入顺序连续插入。</div>',
+    '<button class="btn" id="ins-cancel">取消</button>'
+    + '<button class="btn btn-primary" id="ins-ok">插入</button>',
+    function () {
+      $('ins-cancel').onclick = closeModal;
+      $('ins-count').focus();
+      $('ins-count').select();
+      $('ins-ok').onclick = async function () {
+        var n = Math.max(1, Math.min(200, parseInt($('ins-count').value, 10) || 1));
+        closeModal();
+        await doInsertRows(rid, where, n);
+      };
+      $('ins-count').onkeydown = function (e) { if (e.key === 'Enter') $('ins-ok').click(); };
+    });
+}
+async function doInsertRows(rid, where, count) {
+  var seed = (typeof filterSeedData === 'function') ? filterSeedData() : {};
+  var lastId = rid, inserted = [];
+  if (count > 1) showBusy('正在插入 ' + count + ' 行…');
   try {
-    var seed = (typeof filterSeedData === 'function') ? filterSeedData() : {};
-    var body = { data: seed };
-    body[where === 'before' ? 'before_id' : 'after_id'] = rid;
-    var res = await api('/api/tables/' + state.tid + '/rows', 'POST', body);
-    if (state.size > 0 && res.pos) state.page = Math.max(1, Math.ceil(res.pos / state.size));
+    for (var i = 0; i < count; i++) {
+      var body = { data: seed, filters: state.filters || {} };
+      if (i === 0) body[where === 'before' ? 'before_id' : 'after_id'] = rid;
+      else body.after_id = lastId;
+      var res = await api('/api/tables/' + state.tid + '/rows', 'POST', body);
+      lastId = res.id;
+      inserted.push(res.id);
+    }
     await refreshMeta(state.tid);
     await loadRows();
-    var tr = await waitRowEl(res.id, 1200);
-    if (tr) focusRowEl(res.id);
+    var tr = await waitRowEl(inserted[0], 1200);
+    if (tr) focusRowEl(inserted[0]);
     var seeded = Object.keys(seed).length;
-    toast((where === 'before' ? '已在上方插入一行' : '已在下方插入一行') + (seeded ? '，并按筛选填入 ' + seeded + ' 个字段' : ''));
-  } catch (e) { toast('插入失败：' + e.message); }
+    toast('已插入 ' + inserted.length + ' 行' + (seeded ? '，并按筛选填入 ' + seeded + ' 个字段' : ''));
+  } catch (e) {
+    if (inserted.length) {
+      await refreshMeta(state.tid).catch(function () {});
+      await loadRows().catch(function () {});
+    }
+    toast('插入失败' + (inserted.length ? '（已插入 ' + inserted.length + ' 行）' : '') + '：' + e.message);
+  } finally {
+    if (count > 1) hideBusy();
+  }
 }
 async function copyRow(rid) {
   if (!canEditRows()) return;
@@ -492,8 +527,8 @@ function initCtxMenus() {
       items.push({ label: '上移一行', fn: function () { moveRowTo(rid, { offset: -1 }, '已上移一行'); } });
       items.push({ label: '下移一行', fn: function () { moveRowTo(rid, { offset: 1 }, '已下移一行'); } });
       items.push({ sep: true });
-      items.push({ label: '在上方插入一行', fn: function () { insertRowAt(rid, 'before'); } });
-      items.push({ label: '在下方插入一行', fn: function () { insertRowAt(rid, 'after'); } });
+      items.push({ label: '在上方插入多行…', fn: function () { insertRowAt(rid, 'before'); } });
+      items.push({ label: '在下方插入多行…', fn: function () { insertRowAt(rid, 'after'); } });
       items.push({ label: '复制这一行', fn: function () { copyRow(rid); } });
       items.push({ sep: true });
     }

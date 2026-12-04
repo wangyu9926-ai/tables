@@ -205,7 +205,7 @@ def _raw_rows(tid):
     with _rows_lock(tid):
         rows = _ROWS.get(tid)
         if rows is None:
-            rows = q("SELECT id,data,ver,created_at,updated_at FROM kb_row "
+            rows = q("SELECT id,data,ver,auto_order,created_at,updated_at FROM kb_row "
                      "WHERE table_id=%s AND deleted=0 ORDER BY sort,id", (tid,))
             _ROWS[tid] = rows
     return rows
@@ -273,7 +273,8 @@ def _table_view(tid, cols):
         if v is not None and v['ver'] == ver:
             return v
         recs = _raw_rows(tid)
-        data_rows = [{'id': r['id'], 'ver': r['ver'], 'created_at': r['created_at'],
+        data_rows = [{'id': r['id'], 'ver': r['ver'], 'auto_order': int(r.get('auto_order') or 0),
+                      'created_at': r['created_at'],
                       'updated_at': r['updated_at'], 'data': jload(r['data'])} for r in recs]
         v = {'ver': ver, 'rows': data_rows, 'facets': _facets_for(data_rows, cols)}
         if _ROWS_VER.get(tid, 0) == ver:
