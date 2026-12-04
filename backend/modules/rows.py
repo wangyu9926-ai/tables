@@ -299,6 +299,9 @@ def rows_by_ids(tid: int, ids: str = ''):
 class RowBulkReq(BaseModel):
     rows: list      # [{id?, data, ver?}]：带 id 走更新（ver 乐观锁），不带 id 就新建
 
+class RowBulkDeleteReq(BaseModel):
+    ids: list[int]  # 右键删除选中的多行
+
 @router.post("/api/tables/{tid}/rows/bulk")
 def rows_bulk(tid: int, req: RowBulkReq, request: Request):
     """粘贴大块内容 / 清空选区 / 填充柄：一次请求改多行或补建缺少的行。
@@ -451,6 +454,35 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
                                               'conflicts': conflicts, 'errors': errors,
                                               'synced_back': reverse_back,
                                               'sync_errors': reverse_errors}))
+
+@router.post("/api/tables/{tid}/rows/bulk-delete")
+def rows_bulk_delete(tid: int, req: RowBulkDeleteReq):
+    """右键删除选中的多行：逐行复用单行删除的审计、图片回收、副本回写；
+    某一行失败只影响这一行，响应里带回失败 id。"""
+    _t = _need(tid)
+    need_table(tid, _t.get('project') or '', write=True)
+    ids = []
+    for raw in req.ids or []:
+        try:
+            rid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if rid > 0 and rid not in ids:
+            ids.append(rid)
+    if not ids:
+        raise HTTPException(400, 'ids 需要 1~500 个有效行 id')
+    if len(ids) > 500:
+        raise HTTPException(400, '一次最多删除 500 行')
+    deleted, errors = [], []
+    for rid in ids:
+        try:
+            delete_row(tid, rid)
+            deleted.append(rid)
+        except HTTPException as e:
+            errors.append({'id': rid, 'detail': str(e.detail)[:300]})
+        except Exception as e:
+            errors.append({'id': rid, 'detail': str(e)[:300]})
+    return {'ok': True, 'deleted': deleted, 'errors': errors}
 
 @router.post("/api/tables/{tid}/rows")
 def create_row(tid: int, req: RowReq):

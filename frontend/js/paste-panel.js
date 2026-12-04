@@ -358,16 +358,35 @@ function confirmDeleteRow(rid) {
   var t = curTable();
   if (!t) return;
   if (!canEditRows()) { toast('只读权限，不能删除'); return; }
+  var selected = (typeof rowSelHas === 'function' && rowSelHas(rid) && rowSelCount() > 1)
+    ? rowSelIds() : [rid];
+  var multi = selected.length > 1;
   var nm = rpName(ROWDATA[rid] || {}, curCols()) || '';
   if (!nm || nm === '0') nm = 'ID ' + rid;   // 空行/纯数字 0 时显示行 ID
   var syncSub = (t.sync_sources && t.sync_sources.length)
-    ? '<div class="del-row-sub del-row-sync">本表是汇总总表：如果这行是从子表汇总来的，子表里对应的那一行也会一起删除。</div>'
+    ? '<div class="del-row-sub del-row-sync">本表是汇总总表：如果这些行是从子表汇总来的，子表里对应的行也会一起删除。</div>'
     : '';
-  appConfirm('删除行',
-    '确定删除「<b>' + esc(nm) + '</b>」？'
-    + '<div class="del-row-sub">行 ID ' + rid + '，删除后从当前表移除。</div>' + syncSub,
-    '删除', true).then(function (ok) {
+  appConfirm(multi ? '删除选中行' : '删除行',
+    (multi
+      ? '确定删除选中的 <b>' + selected.length + '</b> 行？'
+      : '确定删除「<b>' + esc(nm) + '</b>」？'
+        + '<div class="del-row-sub">行 ID ' + rid + '，删除后从当前表移除。</div>')
+    + (multi ? '<div class="del-row-sub">删除后从当前表移除，不能撤销。</div>' : '')
+    + syncSub,
+    multi ? ('删除 ' + selected.length + ' 行') : '删除', true).then(function (ok) {
     if (!ok) return;
+    if (multi) {
+      api('/api/tables/' + t.id + '/rows/bulk-delete', 'POST', { ids: selected }).then(function (res) {
+        var n = (res && res.deleted || []).length;
+        if (typeof clearRowSel === 'function') clearRowSel();
+        if (RP && selected.indexOf(RP.rid) !== -1) closeRowPanel();
+        if (t.count > 0) t.count = Math.max(0, t.count - n);
+        invalidateRows(state.tid);
+        refreshMeta(t.id).then(loadRows, loadRows);
+        toast('已删除 ' + n + ' 行' + (res && res.errors && res.errors.length ? '，' + res.errors.length + ' 行未删除' : ''));
+      }).catch(function (e) { toast('批量删除失败：' + e.message); });
+      return;
+    }
     api('/api/tables/' + t.id + '/rows/' + rid, 'DELETE').then(function () {
       if (RP && RP.rid === rid) closeRowPanel();
       if (t.count > 0) t.count = t.count - 1;   // 分页里的「全部 N 行」跟着减，不用再拉一次元信息

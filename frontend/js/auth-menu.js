@@ -502,7 +502,9 @@ function initCtxMenus() {
     items.push({ label: '打开行详情', fn: function () { toggleRowPanel(rid); } });
     if (canEdit) {
       items.push({ sep: true });
-      items.push({ label: '删除这一行', danger: true, fn: function () { confirmDeleteRow(rid); } });
+      var selN = (typeof rowSelHas === 'function' && rowSelHas(rid) && rowSelCount() > 1) ? rowSelCount() : 0;
+      items.push({ label: selN ? ('删除选中的 ' + selN + ' 行') : '删除这一行', danger: true,
+                   fn: function () { confirmDeleteRow(rid); } });
     }
     showCtxMenu(e.clientX, e.clientY, items);
   });
