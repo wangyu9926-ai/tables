@@ -573,6 +573,11 @@ function focusRowEl(rid) {
 }
 $('btn-add-row').onclick = async function () {
   if (!state.tid) { toast('请先打开一张表'); return; }
+  var btn = $('btn-add-row');
+  if (btn.disabled) return;
+  var oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '添加中…';
   try {
     // 副本新增行：先把当前筛选里可正向赋值的条件写进新行，避免新增后立刻被筛掉
     var seed = filterSeedData();
@@ -582,15 +587,17 @@ $('btn-add-row').onclick = async function () {
     var hadView = !!(state.kw || state.sort || Object.keys(state.filters).length);
     var seeded = Object.keys(seed).length;
     var t = curTable();
-    var cnt = ((t && t.count) || 0) + 1;
-    state.page = state.size > 0 ? Math.max(1, Math.ceil(cnt / state.size)) : 1;
-    await refreshMeta(state.tid);
-    var tr = await waitRowEl(rid, 700);
-    if (!tr) {
-      var total = (curTable() && curTable().count) || cnt;
-      var last = state.size > 0 ? Math.max(1, Math.ceil(total / state.size)) : 1;
+    if (t) t.count = ((t.count || 0) + 1);       // 先本地补行数，不等元信息往返
+    if (state.size > 0) state.page = Math.max(1, Math.ceil((t ? t.count : 1) / state.size));
+    // 直接重取当前页，不能只等 SSE 推回来；否则按钮会先卡 700ms 才尝试定位。
+    delete ROWS_CACHE[curRowsKey(state.tid)];
+    await loadRows();
+    var tr = await waitRowEl(rid, 1200);
+    if (!tr && state.size > 0) {
+      var total = (curTable() && curTable().count) || (t ? t.count : 1);
+      var last = Math.max(1, Math.ceil(total / state.size));
       if (last !== state.page) { state.page = last; await loadRows(); }
-      tr = await waitRowEl(rid, 1400);
+      tr = await waitRowEl(rid, 1200);
     }
     if (tr) {
       focusRowEl(rid);
@@ -600,7 +607,14 @@ $('btn-add-row').onclick = async function () {
       toast(seeded ? ('已新增一行（已按筛选填入 ' + seeded + ' 个字段），当前视图可能仍未命中，请查看筛选条件')
                    : '已新增一行，请翻到最后一页查看');
     }
-  } catch (e) { toast('新增失败：' + e.message); }
+    // 元信息只负责刷新表头/计数，不阻塞定位
+    refreshMeta(state.tid).catch(function () {});
+  } catch (e) {
+    toast('新增失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
+  }
 };
 function closeExportMenu(){ var m=$('export-menu'); if(m) m.remove(); }
 function openExportMenu(){
