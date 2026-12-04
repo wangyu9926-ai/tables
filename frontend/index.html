@@ -333,6 +333,8 @@ body.row-sel-dragging .tbl tbody td { cursor:row-resize; }
 .cm-checks { display:flex; flex-wrap:wrap; gap:6px 14px; }
 .cm-check { display:inline-flex; align-items:center; gap:6px; font-size:var(--fs-md); color:var(--text); cursor:pointer; }
 .cm-check input { width:14px; height:14px; accent-color:var(--primary); }
+#dd-keys .cm-check { display:flex; align-items:center; gap:6px; margin:4px 0; }
+#dd-keys .cm-check input, .frm .cm-check input { width:14px; height:14px; padding:0; flex:none; box-sizing:border-box; }
 /* 字段编辑里的「重复值提示」：标题后面直接跟开关，不写注释 */
 .dup-opt-wrap { padding:10px 12px; border:1px solid var(--border-soft); border-radius:10px; background:var(--gray-50); }
 .dup-opt { display:flex; align-items:center; gap:10px; cursor:pointer; }

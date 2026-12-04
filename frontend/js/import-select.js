@@ -658,7 +658,7 @@ function openDedupe() {
   var cols = (t.columns || []).filter(function (c) { return c.type !== 'formula'; });
   if (!cols.length) { toast('这张表没有可用于判重的列'); return; }
   var keyHtml = cols.map(function (c) {
-    return '<label class="cm-check" style="display:block;margin:4px 0">'
+    return '<label class="cm-check dd-key">'
       + '<input type="checkbox" data-dd-key="' + esc(c.key) + '" checked> ' + esc(c.label) + '</label>';
   }).join('');
   var hasFilter = !!Object.keys(state.filters || {}).length;
