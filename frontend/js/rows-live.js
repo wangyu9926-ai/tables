@@ -374,12 +374,25 @@ function initGridEvents() {
 /* 键盘习惯（表格软件里通用的那一套）：单击选中一格之后
    Enter / F2 进入编辑；直接打字就用这个字开始改；
    ← → 左右移动；Esc 取消选中。Tab 在编辑框里是“提交并跳到右边一格”。 */
+/* Delete/Backspace 清空当前单元格选区。单独用捕获阶段兜底：
+   选区建立后焦点可能落在单元格里的“放大/批注”按钮上，冒泡阶段会被控件过滤掉。 */
+document.addEventListener('keydown', function (e) {
+  if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.isComposing || e.defaultPrevented) return;
+  if (!SEL || !document.querySelector('#tbody td.cell-sel')) return;
+  if (document.querySelector('#modal-root .box') || openFilter
+      || document.querySelector('#row-panel.on')) return;
+  var t = e.target;
+  if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  clearSelectionCells();
+}, true);
+
 document.addEventListener('keydown', function (e) {
   if (e.defaultPrevented || e.isComposing || e.key === 'Process') return;
   var el = document.activeElement, tag = el && el.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A'
-      || (el && el.isContentEditable)) return;          // 焦点在控件上时交给控件自己
-  if (!$('table-view') || !$('table-view').classList.contains('on')) return;
+      || (el && el.isContentEditable)) return;          // 焦点在控件上时交给控件自己  if (!$('table-view') || !$('table-view').classList.contains('on')) return;
   if ($('mask') || openFilter || document.querySelector('.cell-pop')) return;   // 弹窗/浮层打开时让它们处理键盘
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'c' || e.key === 'C')) {
     if (copySelection()) e.preventDefault();
