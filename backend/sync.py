@@ -647,7 +647,7 @@ def reverse_create(tid, rid, data, actor='', view_filters=None, auto_order=False
                         (sync['source_tid'], jdump(source_data), mx, 1 if auto_order else 0))
         ex("INSERT INTO kb_sync_link(sync_id,source_rid,target_rid) VALUES(%s,%s,%s)",
            (sync['id'], source_rid, rid))
-        if not explicit:
+        if not explicit and not auto_order:
             _move_target_after_source_anchor(sync, rid, anchor_sort)
         audit(sync['source_tid'], source_rid, 'sync_back_create',
               {'sync': sync.get('name') or '', 'master_rid': rid},
