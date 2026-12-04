@@ -893,6 +893,10 @@ function initTbodyEvents() {
     // click 在 mouseup 之后同步触发；让它先读到 true，再清掉，避免把刚拖好的选择又反选一次。
     setTimeout(function () { ROW_SEL_SUPPRESS_CLICK = false; }, 0);
   });
+  window.addEventListener('blur', function () {
+    endRowSelDrag();
+    ROW_SEL_SUPPRESS_CLICK = false;
+  });
   tb.addEventListener('click', function (e) {
     var cb = e.target.closest('[data-row-check]');
     if (cb) {
@@ -936,8 +940,9 @@ function initTbodyEvents() {
         return;
       }
       selectCell(td, e.shiftKey);
-      // 单击只留圆角虚影，不弹输入框/光标；双击才进入编辑。
-      // 单击后直接打字仍由上面的 keydown 处理（会打开编辑并显示光标）。
+      // 单击直接进入编辑（和 Excel / 之前的使用习惯一致）；带 Shift 时只扩选，
+      // 拖选结束的 click 已在上面按 SEL_MOVED 拦掉。
+      if (!e.shiftKey) openEdit(td, null, e);
     }
   });
   tb.addEventListener('dblclick', function (e) {
