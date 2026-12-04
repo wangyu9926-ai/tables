@@ -382,6 +382,11 @@ document.addEventListener('keydown', function (e) {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape' && typeof rowSelCount === 'function' && rowSelCount()
+      && !document.querySelector('#tbody td.cell-sel')) {
+    clearRowSel();
+    return;
+  }
   var sel = document.querySelector('#tbody td.cell-sel');
   if (!sel || !sel.isConnected) return;
   if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); openEdit(sel); return; }

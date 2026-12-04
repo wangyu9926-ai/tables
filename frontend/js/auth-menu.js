@@ -549,6 +549,7 @@ async function moveRowsTo(ids, body) {
       { ids: ids, before_id: body.before_id, after_id: body.after_id });
     if (state.size > 0 && res.pos) state.page = Math.max(1, Math.ceil(res.pos / state.size));
     await loadRows();
+    if (typeof clearRowSel === 'function') clearRowSel();   // 整体移动完成，勾选状态收掉，避免下一单误带旧行
     var tr = await waitRowEl(ids[0], 1200);
     if (tr) focusRowEl(ids[0]);
     toast(res.moved === false ? '位置没有变化' : ('已整体移动 ' + ids.length + ' 行到第 ' + res.pos + ' 行（所有人可见）'));
