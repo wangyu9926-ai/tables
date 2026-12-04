@@ -635,6 +635,12 @@ function initRowDrag() {
   });
 }
 
+var _scrollBottom = $('btn-scroll-bottom');
+if (_scrollBottom) _scrollBottom.onclick = function () {
+  var wrap = document.querySelector('.tbl-wrap');
+  if (!wrap) return;
+  wrap.scrollTop = wrap.scrollHeight;
+};
 initTbodyEvents();
 initRowInsert();
 initGridEvents();
