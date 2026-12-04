@@ -571,7 +571,9 @@ def create_row(tid: int, req: RowReq):
         try:
             back = kb_sync.reverse_create(
                 tid, rid, clean, actor=((AUTH_USER.get() or {}).get('username') or ''),
-                view_filters=req.filters, auto_order=req.auto_order
+                view_filters=req.filters, auto_order=req.auto_order,
+                anchor_target_rid=(req.before_id or req.after_id),
+                anchor_side=('before' if req.before_id else ('after' if req.after_id else None)),
             )
         except Exception as e:
             sync_error = str(e)[:300]

@@ -581,7 +581,8 @@ def _move_target_after_source_anchor(sync, target_rid, anchor_sort):
        (target, target_rid, sync['target_tid']))
 
 
-def reverse_create(tid, rid, data, actor='', view_filters=None, auto_order=False):
+def reverse_create(tid, rid, data, actor='', view_filters=None, auto_order=False,
+                   anchor_target_rid=None, anchor_side=None):
     """副本里新增/编辑的本地行（kb_sync_link 里没有）第一次回写主表。
 
     以前的规则是「副本本地行不回写」，用户新增/编辑这类行时汇总永远看不到。
@@ -605,21 +606,37 @@ def reverse_create(tid, rid, data, actor='', view_filters=None, auto_order=False
                 continue
             if tk in data:
                 source_data[sk] = data.get(tk)
-        # 新行不要永远落在总表最底部：优先插到“当前筛选结果最后一行”的后面。
-        # 总表自己有共享筛选就用总表的，否则沿用副本当前的共享筛选；两边都没有才追加到表尾。
+        # 显式“上方/下方插入”优先：把副本里的锚点通过 kb_sync_link 映射到主表同一行，
+        # 主表也在同一锚点前/后插入，不能又把新行塞到筛选结果末尾。
         anchor_sort = None
-        sf = _stored_filter(sync['source_tid'])
-        if sf:
-            anchor_sort = _last_filtered_sort(sync['source_tid'], sf)
-        elif isinstance(view_filters, dict) and view_filters:
-            # 用户当前眼前的副本筛选（可能只存在本机，没有存到共享筛选里）：
-            # 用它把主表新行放到同一筛选结果的末尾，而不是永远追加到表尾。
-            anchor_sort = _last_filtered_sort(sync['source_tid'], view_filters, mp)
-        else:
-            tf = _stored_filter(tid)
-            if tf:
-                anchor_sort = _last_filtered_sort(sync['source_tid'], tf, mp)
-        if anchor_sort is None:
+        explicit = False
+        if anchor_target_rid and anchor_side in ('before', 'after'):
+            link = q("SELECT source_rid FROM kb_sync_link WHERE sync_id=%s AND target_rid=%s",
+                     (sync['id'], anchor_target_rid), one=True)
+            if link:
+                src = q("SELECT sort FROM kb_row WHERE id=%s AND table_id=%s AND deleted=0",
+                        (link['source_rid'], sync['source_tid']), one=True)
+                if src:
+                    anchor_sort = int(src['sort'])
+                    explicit = True
+        if not explicit:
+            sf = _stored_filter(sync['source_tid'])
+            if sf:
+                anchor_sort = _last_filtered_sort(sync['source_tid'], sf)
+            elif isinstance(view_filters, dict) and view_filters:
+                # 用户当前眼前的副本筛选（可能只存在本机，没有存到共享筛选里）：
+                # 用它把主表新行放到同一筛选结果的末尾，而不是永远追加到表尾。
+                anchor_sort = _last_filtered_sort(sync['source_tid'], view_filters, mp)
+            else:
+                tf = _stored_filter(tid)
+                if tf:
+                    anchor_sort = _last_filtered_sort(sync['source_tid'], tf, mp)
+        if explicit:
+            mx = int(anchor_sort) if anchor_side == 'before' else int(anchor_sort) + 1
+            op = '>=' if anchor_side == 'before' else '>'
+            ex("UPDATE kb_row SET sort=sort+1 WHERE table_id=%s AND deleted=0 AND sort" + op + "%s",
+               (sync['source_tid'], mx))
+        elif anchor_sort is None:
             mx = q("SELECT COALESCE(MAX(sort),0)+1 AS n FROM kb_row WHERE table_id=%s",
                    (sync['source_tid'],), one=True)['n']
         else:
@@ -630,7 +647,8 @@ def reverse_create(tid, rid, data, actor='', view_filters=None, auto_order=False
                         (sync['source_tid'], jdump(source_data), mx, 1 if auto_order else 0))
         ex("INSERT INTO kb_sync_link(sync_id,source_rid,target_rid) VALUES(%s,%s,%s)",
            (sync['id'], source_rid, rid))
-        _move_target_after_source_anchor(sync, rid, anchor_sort)
+        if not explicit:
+            _move_target_after_source_anchor(sync, rid, anchor_sort)
         audit(sync['source_tid'], source_rid, 'sync_back_create',
               {'sync': sync.get('name') or '', 'master_rid': rid},
               actor=(actor or 'sync:副本回写')[:64])
