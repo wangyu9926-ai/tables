@@ -250,6 +250,8 @@ table.tbl td { position:relative; }
 .tbl tbody tr.row-drag td.idx-col { cursor:grabbing; }
 .row-drop-line { position:fixed; z-index:130; height:2px; background:var(--primary); border-radius:2px;
   pointer-events:none; display:none; box-shadow:0 0 0 3px rgba(51,112,255,.14); }
+body.row-sel-dragging { user-select:none; -webkit-user-select:none; cursor:row-resize; }
+body.row-sel-dragging .tbl tbody td { cursor:row-resize; }
 .idx-col:hover { color:var(--primary); }
 @media (hover:hover) { #tbody td.idx-col, .tbl thead th:first-child { padding-left:32px; } }   /* 给左侧行间「＋」留位置，行号不跳；手机端不加 */
 /* 行号之间悬浮出现的「插入一行」按钮（fixed，避免被 td 的 overflow 裁掉） */

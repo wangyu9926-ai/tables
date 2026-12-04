@@ -111,29 +111,41 @@ function gridRowH() {
 }
 
 /* ============ 行选择（勾选后批量操作） ============ */
-var ROW_SEL = Object.create(null), ROW_SEL_TID = null;
+var ROW_SEL = Object.create(null), ROW_SEL_TID = null, ROW_SEL_COUNT = 0;
+var ROW_SEL_DRAG = null, ROW_SEL_BEFORE = null, ROW_SEL_BEFORE_COUNT = 0, ROW_SEL_SUPPRESS_CLICK = false;
+var ROW_SEL_MOVE = null, ROW_SEL_RAF = 0;
 function rowSelIds() {
   return Object.keys(ROW_SEL).map(Number).filter(function (id) { return isFinite(id); });
 }
-function rowSelCount() { return rowSelIds().length; }
+function rowSelCount() { return ROW_SEL_COUNT; }
 function rowSelHas(id) { return !!ROW_SEL[id]; }
 function setRowSel(id, on) {
-  if (on) ROW_SEL[id] = 1; else delete ROW_SEL[id];
+  if (on) {
+    if (!ROW_SEL[id]) ROW_SEL_COUNT++;
+    ROW_SEL[id] = 1;
+  } else {
+    if (ROW_SEL[id]) ROW_SEL_COUNT--;
+    delete ROW_SEL[id];
+  }
   syncRowSelUI(); syncBatchBar();
 }
 function clearRowSel() {
   ROW_SEL = Object.create(null);
+  ROW_SEL_COUNT = 0;
   syncRowSelUI(); syncBatchBar();
 }
 function pruneRowSel(rows) {
   var live = Object.create(null);
   (rows || []).forEach(function (r) { live[r.id] = 1; });
-  Object.keys(ROW_SEL).forEach(function (id) { if (!live[id]) delete ROW_SEL[id]; });
+  Object.keys(ROW_SEL).forEach(function (id) {
+    if (!live[id]) { delete ROW_SEL[id]; ROW_SEL_COUNT--; }
+  });
+  if (ROW_SEL_COUNT < 0) ROW_SEL_COUNT = 0;
 }
 function syncRowSelUI() {
   var all = document.getElementById('row-select-all');
   var rows = (GRID && GRID.d && Array.isArray(GRID.d.rows)) ? GRID.d.rows : [];
-  var picked = rows.filter(function (r) { return rowSelHas(r.id); }).length;
+  var picked = ROW_SEL_COUNT;
   if (all) {
     all.checked = rows.length > 0 && picked === rows.length;
     all.indeterminate = picked > 0 && picked < rows.length;
@@ -156,6 +168,90 @@ function toggleAllRows(on) {
   (GRID.d.rows || []).forEach(function (r) {
     if (on) ROW_SEL[r.id] = 1; else delete ROW_SEL[r.id];
   });
+  ROW_SEL_COUNT = on ? GRID.d.rows.length : 0;
+  syncRowSelUI(); syncBatchBar();
+}
+function rowSelSnapshot() {
+  var out = Object.create(null);
+  Object.keys(ROW_SEL).forEach(function (id) { out[id] = 1; });
+  return out;
+}
+function applyRowSelRange(anchor, target, on) {
+  if (!GRID || !GRID.d) return;
+  var a = Math.min(anchor, target), b = Math.max(anchor, target);
+  for (var i = a; i <= b; i++) {
+    var id = GRID.d.rows[i].id;
+    if (on) {
+      if (!ROW_SEL[id]) ROW_SEL_COUNT++;
+      ROW_SEL[id] = 1;
+    } else {
+      if (ROW_SEL[id]) ROW_SEL_COUNT--;
+      delete ROW_SEL[id];
+    }
+  }
+}
+function startRowSelDrag(rid, on) {
+  var i = gridRowIndex(rid);
+  if (i < 0) return;
+  ROW_SEL_DRAG = { anchor: i, target: i, on: !!on };
+  ROW_SEL_BEFORE = rowSelSnapshot();
+  ROW_SEL_BEFORE_COUNT = ROW_SEL_COUNT;
+  // 先处理按下的这一行；后面的 mousemove 再把范围扩展出去。
+  ROW_SEL = rowSelSnapshot();
+  applyRowSelRange(i, i, !!on);
+  syncRowSelUI(); syncBatchBar();
+  document.body.classList.add('row-sel-dragging');
+}
+function moveRowSelDrag(clientX, clientY) {
+  if (!ROW_SEL_DRAG || !GRID || !GRID.d) return;
+  var wrap = document.querySelector('.tbl-wrap');
+  if (wrap) {
+    // 拖到列表上下边缘时自动滚，一次挪一行；长表也能从当前页一路拉过去。
+    var wr = wrap.getBoundingClientRect();
+    var before = wrap.scrollTop;
+    if (clientY < wr.top + 24) wrap.scrollTop = Math.max(0, before - gridRowH());
+    else if (clientY > wr.bottom - 24) wrap.scrollTop = Math.min(wrap.scrollHeight, before + gridRowH());
+    if (wrap.scrollTop !== before) {
+      drawGridWindow(false);
+      queueRowSelMove(clientX, clientY);
+      return;
+    }
+  }
+  var el = document.elementFromPoint(clientX, clientY);
+  var tr = el && el.closest && el.closest('#tbody tr[data-rid]');
+  if (!tr) return;
+  var i = gridRowIndex(+tr.getAttribute('data-rid'));
+  if (i < 0) return;
+  ROW_SEL_DRAG.target = i;
+  // 每移动一次都从按下前的快照重算，往回拖时原来多选的行会恢复，不会越拖越多。
+  ROW_SEL = rowSelSnapshotFrom(ROW_SEL_BEFORE);
+  ROW_SEL_COUNT = ROW_SEL_BEFORE_COUNT;
+  applyRowSelRange(ROW_SEL_DRAG.anchor, i, ROW_SEL_DRAG.on);
+  syncRowSelUI(); syncBatchBar();
+}
+function queueRowSelMove(x, y) {
+  ROW_SEL_MOVE = { x: x, y: y };
+  if (ROW_SEL_RAF) return;
+  var run = function () {
+    ROW_SEL_RAF = 0;
+    var p = ROW_SEL_MOVE;
+    if (p && ROW_SEL_DRAG) moveRowSelDrag(p.x, p.y);
+  };
+  ROW_SEL_RAF = window.requestAnimationFrame ? window.requestAnimationFrame(run) : setTimeout(run, 16);
+}
+function rowSelSnapshotFrom(src) {
+  var out = Object.create(null);
+  Object.keys(src || {}).forEach(function (id) { out[id] = 1; });
+  return out;
+}
+function endRowSelDrag() {
+  if (!ROW_SEL_DRAG) return;
+  ROW_SEL_DRAG = null;
+  ROW_SEL_BEFORE = null;
+  ROW_SEL_MOVE = null;
+  if (ROW_SEL_RAF && window.cancelAnimationFrame) window.cancelAnimationFrame(ROW_SEL_RAF);
+  ROW_SEL_RAF = 0;
+  document.body.classList.remove('row-sel-dragging');
   syncRowSelUI(); syncBatchBar();
 }
 function batchCellText(v) {
@@ -261,7 +357,6 @@ function drawGridWindow(force) {
   if (end < total) html += '<tr class="vsp"><td colspan="' + colspan + '" style="height:' + ((total - end) * rowH) + 'px"></td></tr>';
   $('tbody').innerHTML = html;
   paintSel();
-  syncRowSelUI();
 }
 function onGridScroll() {
   hideRowInsert();
@@ -378,11 +473,16 @@ function renderRows(d) {
   var pages = state.size > 0 ? Math.max(1, Math.ceil(d.total / state.size)) : 1;
   var cols = curCols();
   var canEdit = canEditRows();
-  if (ROW_SEL_TID !== state.tid) { ROW_SEL = Object.create(null); ROW_SEL_TID = state.tid; }
+  if (ROW_SEL_TID !== state.tid) {
+    ROW_SEL = Object.create(null);
+    ROW_SEL_COUNT = 0;
+    ROW_SEL_TID = state.tid;
+  }
   pruneRowSel(d.rows);
   GRID = { d: d, cols: cols, canEdit: canEdit, rowH: gridRowH(), start: -1, end: -1 };
   ensureServerViews(state.tid);          // 团队视图：打开表时预取，视图菜单里直接可用
   drawGridWindow(true);
+  syncRowSelUI();
   syncBatchBar();
   var emptyEl = $('empty');
   if (d.total) { emptyEl.style.display = 'none'; }
@@ -841,13 +941,32 @@ function initRowInsert() {
 
 function initTbodyEvents() {
   var tb = $('tbody');
-  tb.addEventListener('change', function (e) {
+  tb.addEventListener('mousedown', function (e) {
     var cb = e.target.closest('[data-row-check]');
-    if (!cb) return;
+    if (!cb || e.button !== 0) return;
+    e.preventDefault();
     e.stopPropagation();
-    setRowSel(+cb.getAttribute('data-row-check'), cb.checked);
+    ROW_SEL_SUPPRESS_CLICK = true;
+    startRowSelDrag(+cb.getAttribute('data-row-check'), !rowSelHas(+cb.getAttribute('data-row-check')));
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (ROW_SEL_DRAG) queueRowSelMove(e.clientX, e.clientY);
+  });
+  document.addEventListener('mouseup', function () {
+    if (!ROW_SEL_DRAG) return;
+    endRowSelDrag();
+    // click 在 mouseup 之后同步触发；让它先读到 true，再清掉，避免把刚拖好的选择又反选一次。
+    setTimeout(function () { ROW_SEL_SUPPRESS_CLICK = false; }, 0);
   });
   tb.addEventListener('click', function (e) {
+    var cb = e.target.closest('[data-row-check]');
+    if (cb) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (ROW_SEL_SUPPRESS_CLICK) { ROW_SEL_SUPPRESS_CLICK = false; return; }
+      setRowSel(+cb.getAttribute('data-row-check'), !rowSelHas(+cb.getAttribute('data-row-check')));
+      return;
+    }
     // 拖选结束时浏览器还会补发一次 click；不拦住的话会被当成单击，
     // selectCell 把刚拖出来的区域重置成一格，表现就是“松开就掉”。
     if (SEL_MOVED) {
