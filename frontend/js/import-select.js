@@ -651,6 +651,81 @@ if (MOBILE_MQ.addEventListener) {
   MOBILE_MQ.addEventListener('change', function (e) { if (!e.matches) closeMobileSidebar(); });
 }
 
+function openDedupe() {
+  var t = curTable();
+  if (!t) return;
+  if (!canEditRows()) { toast('只读权限，不能清理重复行'); return; }
+  var cols = (t.columns || []).filter(function (c) { return c.type !== 'formula'; });
+  if (!cols.length) { toast('这张表没有可用于判重的列'); return; }
+  var keyHtml = cols.map(function (c) {
+    return '<label class="cm-check" style="display:block;margin:4px 0">'
+      + '<input type="checkbox" data-dd-key="' + esc(c.key) + '" checked> ' + esc(c.label) + '</label>';
+  }).join('');
+  var hasFilter = !!Object.keys(state.filters || {}).length;
+  modal('清理重复行 · ' + (t.name.split('·').pop() || t.name),
+    '<div class="hint">默认勾选所有非公式列 = 整行完全相同才算重复；只勾部分列 = 按这些列判重。每组保留最早的一行。</div>'
+    + '<div class="frm"><label>判重列</label><div id="dd-keys" style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px 10px">' + keyHtml + '</div></div>'
+    + (hasFilter ? '<label class="cm-check"><input type="checkbox" id="dd-filter" checked> 只处理当前筛选结果</label>' : '')
+    + '<div id="dd-result" class="hint" style="margin-top:10px;min-height:20px"></div>',
+    '<button class="btn" id="dd-cancel">取消</button>'
+    + '<button class="btn" id="dd-preview">预览重复</button>'
+    + '<button class="btn btn-primary" id="dd-apply" disabled>删除重复行</button>',
+    function () {
+      var preview = null;
+      function selectedKeys() {
+        return [].slice.call(document.querySelectorAll('#dd-keys [data-dd-key], [data-dd-key]'))
+          .filter(function (x) { return x.checked; })
+          .map(function (x) { return x.getAttribute('data-dd-key'); });
+      }
+      function body() {
+        var keys = selectedKeys();
+        var scope = document.getElementById('dd-filter');
+        return { keys: keys, filters: scope && scope.checked ? (state.filters || {}) : {} };
+      }
+      $('dd-cancel').onclick = closeModal;
+      $('dd-preview').onclick = async function () {
+        var b = body();
+        if (!b.keys.length) { toast('至少勾选一列'); return; }
+        $('dd-preview').disabled = true;
+        $('dd-result').textContent = '正在统计…';
+        try {
+          var r = await api('/api/tables/' + t.id + '/dedupe/preview', 'POST', b);
+          preview = r;
+          $('dd-result').innerHTML = '重复组 <b>' + r.groups + '</b>，待删除 <b>' + r.duplicates + '</b> 行'
+            + (r.sample && r.sample.length ? '<br>样例：' + r.sample.slice(0, 3).map(function (s) {
+                return '保留 #' + s.keep + '，删 ' + s.ids.slice(0, 4).join(',');
+              }).join('；') : '');
+          $('dd-apply').disabled = !r.duplicates;
+        } catch (e) {
+          $('dd-result').textContent = '统计失败：' + e.message;
+        } finally { $('dd-preview').disabled = false; }
+      };
+      $('dd-apply').onclick = function () {
+        if (!preview || !preview.duplicates) return;
+        appConfirm('删除重复行',
+          '确定删除 <b>' + preview.duplicates + '</b> 行重复数据？每组会保留最早的一行，删除后可在变动历史里追溯。',
+          '删除 ' + preview.duplicates + ' 行', true).then(async function (ok) {
+          if (!ok) return;
+          showBusy('正在删除重复行…');
+          try {
+            var r = await api('/api/tables/' + t.id + '/dedupe', 'POST', body());
+            if (typeof clearRowSel === 'function') clearRowSel();
+            invalidateRows(t.id);
+            await refreshMeta(t.id);
+            await loadRows();
+            closeModal();
+            toast('已删除 ' + (r.deleted || []).length + ' 行重复数据'
+              + ((r.errors || []).length ? '，' + r.errors.length + ' 行失败' : ''));
+          } catch (e) { toast('清理失败：' + e.message); }
+          finally { hideBusy(); }
+        });
+      };
+    });
+}
+
+var _ddBtn = $('btn-dedupe');
+if (_ddBtn) _ddBtn.onclick = openDedupe;
+
 function closeTableMenu() {
   var m = $('table-menu');
   if (m) m.classList.remove('on');
@@ -665,6 +740,9 @@ function openTableMenu() {
   add('导出 CSV',
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
     function () { $('btn-csv').click(); });
+  if (t && t.my_role === 'editor') add('清理重复行…',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8l2 4H6l2-4zM6 7h12l-1 14H7L6 7z"/><path d="M10 11h4M10 15h4"/></svg>',
+    function () { closeTableMenu(); openDedupe(); });
   if (t && t.my_role === 'editor') add('导入 Excel / CSV',
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>',
     function () { $('btn-import').click(); });

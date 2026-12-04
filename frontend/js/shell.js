@@ -235,7 +235,7 @@ function rebuildProjects() {
 
 /* 非表页（首页/项目页/分析页）把只属于表页的按钮藏掉，避免“时有时无” */
 function hideTableOnlyBtns() {
-  ['btn-replica', 'btn-filter', 'btn-sync', 'btn-apikey', 'btn-new-table', 'btn-import'].forEach(function (id) {
+  ['btn-replica', 'btn-filter', 'btn-dedupe', 'btn-sync', 'btn-apikey', 'btn-new-table', 'btn-import'].forEach(function (id) {
     var b = $(id);
     if (b) b.style.display = 'none';
   });
@@ -446,6 +446,8 @@ function openSheet(tid, keepState) {
     rb.style.display = (t && ME && ME.role === 'admin') ? '' : 'none';
     rb.textContent = '建立副本';   // 副本上再建 = 同主兄弟副本；解除副本在「更多」菜单
   }
+  var dd = $('btn-dedupe');
+  if (dd) dd.style.display = (t && t.my_role === 'editor') ? '' : 'none';
   renderSidebar(); renderSheetBar(); renderHead();
   if (!ROWS_CACHE[curRowsKey(tid)]) {
     // 这张 Sheet 没有现成的数据：先把上一张的行清掉、显示“加载中”，不让旧数据挂在新表头下面
