@@ -157,10 +157,12 @@ function syncRowSelUI() {
 }
 function toggleAllRows(on) {
   if (!GRID || !GRID.d) return;
-  (GRID.d.rows || []).forEach(function (r) {
-    if (on) ROW_SEL[r.id] = 1; else delete ROW_SEL[r.id];
-  });
-  ROW_SEL_COUNT = on ? GRID.d.rows.length : 0;
+  // 全选语义是“替换当前页/当前结果的选择”，不是和别的页累加；
+  // 这样 ROW_SEL_COUNT 与 ROW_SEL 集合永远一致。
+  clearRowSel();
+  if (!on) return;
+  (GRID.d.rows || []).forEach(function (r) { ROW_SEL[r.id] = 1; });
+  ROW_SEL_COUNT = (GRID.d.rows || []).length;
   syncRowSelUI();
 }
 function rowSelSnapshot() {
@@ -494,7 +496,7 @@ async function loadRows() {
 var SOFT_REF_AT = 0, SOFT_REF_TIMER = null;
 function softRefreshRows() {
   if (!state.tid || !curTable()) return;
-  if (editing || BUSY_TIMER) return;
+  if (editing || BUSY_TIMER || ROW_SEL_DRAG) return;
   if (document.querySelector('#modal-root .box') || document.querySelector('#row-panel.on')) return;
   if (!document.getElementById('table-view').classList.contains('on')) return;   // 不在表格页（分析页等）
   var now = Date.now();
@@ -528,7 +530,7 @@ function liveClose() {
   LIVE.gen = (LIVE.gen || 0) + 1; LIVE.inflight = false;   // 旧请求作废：回调按 gen/tid 丢弃
 }
 function liveBusy() {
-  return !!(editing || BUSY_TIMER || document.querySelector('#modal-root .box')
+  return !!(editing || BUSY_TIMER || ROW_SEL_DRAG || document.querySelector('#modal-root .box')
             || document.querySelector('#row-panel.on'));
 }
 /* 最小化刷新：先按变更日志判断，能只补一行就只补那一行，其他行一个字节都不动。

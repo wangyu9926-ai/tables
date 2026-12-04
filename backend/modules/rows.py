@@ -470,7 +470,7 @@ def rows_bulk_delete(tid: int, req: RowBulkDeleteReq):
         if rid > 0 and rid not in ids:
             ids.append(rid)
     if not ids:
-        raise HTTPException(400, 'ids 需要 1~500 个有效行 id')
+        raise HTTPException(400, 'ids 需要至少一个有效的行 id')
     if len(ids) > 500:
         raise HTTPException(400, '一次最多删除 500 行')
     deleted, errors = [], []
