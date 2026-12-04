@@ -412,6 +412,7 @@ function goProject() {
 function openSheet(tid, keepState) {
   closeRowPanel();
   closeMobileSidebar();
+  if (typeof clearRowSel === 'function') clearRowSel();
   state.tid = tid;
   if (!keepState) {
     state.kw=''; state.page=1; state.sort=''; state.filters=Object.create(null); $('kw').value = '';

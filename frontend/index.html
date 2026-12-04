@@ -114,6 +114,10 @@ body.sb-collapsed #sidebar { display:none !important; }
 .tb-tools .search-box input { width:100%; }
 .tb-tools #tv-name { font-size:var(--fs-xl); font-weight:400; letter-spacing:-.1px;
   flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.batch-bar { display:flex; align-items:center; gap:8px; padding:7px 12px; margin:6px 0;
+  background:#F2F6FF; border:1px solid #D6E2FF; border-radius:8px; }
+.batch-count { color:var(--primary); font-size:var(--fs-sm); font-weight:500; margin-right:2px; }
+.batch-bar .btn { height:30px; padding:0 10px; }
 @media (min-width:861px){
   .tb-tools{ flex-wrap:nowrap; }
   .tb-tools #tv-name{ flex:0 1 auto; min-width:90px; max-width:420px; }
@@ -232,6 +236,15 @@ table.tbl td { position:relative; }
   color:inherit; text-align:inherit; padding:0; }
 .idx-col { color:#A9AEB8; font-size:var(--fs-sm); font-variant-numeric:tabular-nums;
   cursor:pointer; user-select:none; white-space:nowrap; }
+.sel-col { padding:0 !important; text-align:center; cursor:default !important; }
+.sel-col .row-check { width:14px; height:14px; margin:0; cursor:pointer; accent-color:var(--primary); }
+.tbl thead th.sel-col { padding:0 !important; cursor:default; z-index:13; }
+.tbl tbody td.sel-col { background:var(--panel); z-index:6; }
+.tbl tbody tr:hover td.sel-col { background:#F7F9FC; }
+.tbl thead th.idx-col { position:sticky; left:38px; top:0; z-index:11; background:var(--gray-100); }
+.tbl tbody td.idx-col { position:sticky; left:38px; z-index:4; background:var(--panel); }
+.tbl tbody tr:hover td.idx-col { background:#F7F9FC; }
+@media (hover:hover) { .tbl thead th.idx-col { padding-left:32px; } }
 @media (hover:hover) { .tbl tbody td.idx-col { cursor:grab; } }
 .tbl tbody tr.row-drag td { opacity:.55; }
 .tbl tbody tr.row-drag td.idx-col { cursor:grabbing; }
@@ -1370,6 +1383,12 @@ body:not(.in-table):not(.in-analysis) #sidebar { display:none; }
             <span>更多</span>
           </button>
         </div>
+      </div>
+      <div class="batch-bar" id="batch-bar" style="display:none">
+        <span class="batch-count" id="batch-count">已选 0 行</span>
+        <button class="btn" id="batch-copy" type="button">复制选中</button>
+        <button class="btn" id="batch-delete" type="button">删除选中</button>
+        <button class="btn" id="batch-clear" type="button">取消选择</button>
       </div>
       <div class="sheet-bar" id="sheet-bar"></div>
       <div class="tbl-wrap">

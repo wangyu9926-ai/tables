@@ -502,11 +502,17 @@ def _stored_filter(tid):
         return None
 
 
-def _last_filtered_sort(source_tid, flt, keymap=None):
-    """主表里满足筛选条件的最后一行的 sort；没有命中返回 None。"""
+def _last_filtered_sort(source_tid, flt, keymap=None, exclude_rid=None):
+    """主表里满足筛选条件的最后一行的 sort；没有命中返回 None。
+
+    exclude_rid：计算“新行该插在哪”时把新行自己排除，否则它按当前筛选命中、
+    位置又是表尾，会把锚点算成它自己，永远追加到最底部。
+    """
     last = None
-    for row in q("SELECT sort,data FROM kb_row WHERE table_id=%s AND deleted=0 ORDER BY sort,id",
+    for row in q("SELECT id,sort,data FROM kb_row WHERE table_id=%s AND deleted=0 ORDER BY sort,id",
                  (source_tid,)):
+        if exclude_rid is not None and int(row.get('id') or 0) == int(exclude_rid):
+            continue
         d = row.get('data')
         if isinstance(d, str):
             try:
@@ -521,7 +527,61 @@ def _last_filtered_sort(source_tid, flt, keymap=None):
     return last
 
 
-def reverse_create(tid, rid, data, actor=''):
+def place_row_after_filter(tid, rid, filters):
+    """把刚创建的行移到“当前筛选结果最后一行”的后面。
+
+    用于“筛选视图里点＋行”：新行先按表尾插入，再按用户眼前的筛选条件归位。
+    没有命中任何行（或没有筛选）时保持表尾，返回 False。
+    """
+    if not isinstance(filters, dict) or not filters:
+        return False
+    anchor = _last_filtered_sort(tid, filters, None, exclude_rid=rid)
+    if anchor is None:
+        return False
+    target = int(anchor) + 1
+    row = q("SELECT sort FROM kb_row WHERE id=%s AND table_id=%s AND deleted=0",
+            (rid, tid), one=True)
+    if not row:
+        return False
+    if int(row.get('sort') or 0) == target:
+        return False
+    ex("UPDATE kb_row SET sort=sort+1 WHERE table_id=%s AND deleted=0 AND sort>=%s AND id<>%s",
+       (tid, target, rid))
+    ex("UPDATE kb_row SET sort=%s WHERE id=%s AND table_id=%s", (target, rid, tid))
+    return True
+
+
+def _move_target_after_source_anchor(sync, target_rid, anchor_sort):
+    """主表行插到筛选锚点后面时，让副本里的同一行也贴到对应锚点后面。
+
+    只改副本内的行序，不动主表；副本自己的筛选/排序仍由前端负责。
+    """
+    if anchor_sort is None:
+        return
+    src = q("SELECT id FROM kb_row WHERE table_id=%s AND deleted=0 AND sort=%s "
+            "ORDER BY id DESC LIMIT 1", (sync['source_tid'], int(anchor_sort)), one=True)
+    if not src:
+        return
+    link = q("SELECT tr.sort FROM kb_sync_link l JOIN kb_row tr ON tr.id=l.target_rid "
+             "WHERE l.sync_id=%s AND l.source_rid=%s AND tr.deleted=0",
+             (sync['id'], src['id']), one=True)
+    if not link:
+        return
+    anchor = int(link.get('sort') or 0)
+    row = q("SELECT sort FROM kb_row WHERE id=%s AND table_id=%s AND deleted=0",
+            (target_rid, sync['target_tid']), one=True)
+    if not row:
+        return
+    target = anchor + 1
+    if int(row.get('sort') or 0) == target:
+        return
+    ex("UPDATE kb_row SET sort=sort+1 WHERE table_id=%s AND deleted=0 AND sort>=%s AND id<>%s",
+       (sync['target_tid'], target, target_rid))
+    ex("UPDATE kb_row SET sort=%s WHERE id=%s AND table_id=%s",
+       (target, target_rid, sync['target_tid']))
+
+
+def reverse_create(tid, rid, data, actor='', view_filters=None):
     """副本里新增/编辑的本地行（kb_sync_link 里没有）第一次回写主表。
 
     以前的规则是「副本本地行不回写」，用户新增/编辑这类行时汇总永远看不到。
@@ -551,6 +611,10 @@ def reverse_create(tid, rid, data, actor=''):
         sf = _stored_filter(sync['source_tid'])
         if sf:
             anchor_sort = _last_filtered_sort(sync['source_tid'], sf)
+        elif isinstance(view_filters, dict) and view_filters:
+            # 用户当前眼前的副本筛选（可能只存在本机，没有存到共享筛选里）：
+            # 用它把主表新行放到同一筛选结果的末尾，而不是永远追加到表尾。
+            anchor_sort = _last_filtered_sort(sync['source_tid'], view_filters, mp)
         else:
             tf = _stored_filter(tid)
             if tf:
@@ -566,6 +630,7 @@ def reverse_create(tid, rid, data, actor=''):
                         (sync['source_tid'], jdump(source_data), mx))
         ex("INSERT INTO kb_sync_link(sync_id,source_rid,target_rid) VALUES(%s,%s,%s)",
            (sync['id'], source_rid, rid))
+        _move_target_after_source_anchor(sync, rid, anchor_sort)
         audit(sync['source_tid'], source_rid, 'sync_back_create',
               {'sync': sync.get('name') or '', 'master_rid': rid},
               actor=(actor or 'sync:副本回写')[:64])

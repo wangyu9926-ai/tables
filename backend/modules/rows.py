@@ -10,6 +10,7 @@ class RowReq(BaseModel):
     ver: int | None = None
     before_id: int | None = None   # 在目标行之前插入（行号悬浮 + 号用）
     after_id: int | None = None    # 在目标行之后插入
+    filters: dict | None = None    # 当前视图筛选（副本新增行时用于定位插入点）
 
 class RowMoveReq(BaseModel):
     before_id: int | None = None   # 拖到这一行之前
@@ -293,6 +294,9 @@ def rows_by_ids(tid: int, ids: str = ''):
 class RowBulkReq(BaseModel):
     rows: list      # [{id?, data, ver?}]：带 id 走更新（ver 乐观锁），不带 id 就新建
 
+class RowBulkDeleteReq(BaseModel):
+    ids: list[int]  # 本次勾选的行 id；最多 500 条
+
 @router.post("/api/tables/{tid}/rows/bulk")
 def rows_bulk(tid: int, req: RowBulkReq, request: Request):
     """粘贴大块内容 / 清空选区 / 填充柄：一次请求改多行或补建缺少的行。
@@ -446,6 +450,35 @@ def rows_bulk(tid: int, req: RowBulkReq, request: Request):
                                               'synced_back': reverse_back,
                                               'sync_errors': reverse_errors}))
 
+@router.post("/api/tables/{tid}/rows/bulk-delete")
+def rows_bulk_delete(tid: int, req: RowBulkDeleteReq):
+    """勾选多行后批量删除。逐行复用单行删除的审计/图片回收/副本回写逻辑；
+    某一行失败只影响这一行，响应里把失败 id 和原因带回去。"""
+    _t = _need(tid)
+    need_table(tid, _t.get('project') or '', write=True)
+    ids = []
+    for raw in req.ids or []:
+        try:
+            rid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if rid > 0 and rid not in ids:
+            ids.append(rid)
+    if not ids:
+        raise HTTPException(400, 'ids 需要 1~500 个有效行 id')
+    if len(ids) > 500:
+        raise HTTPException(400, '一次最多删除 500 行')
+    deleted, errors = [], []
+    for rid in ids:
+        try:
+            delete_row(tid, rid)
+            deleted.append(rid)
+        except HTTPException as e:
+            errors.append({'id': rid, 'detail': str(e.detail)[:300]})
+        except Exception as e:
+            errors.append({'id': rid, 'detail': str(e)[:300]})
+    return {'ok': True, 'deleted': deleted, 'errors': errors}
+
 @router.post("/api/tables/{tid}/rows")
 def create_row(tid: int, req: RowReq):
     _t = _need(tid)
@@ -501,6 +534,16 @@ def create_row(tid: int, req: RowReq):
         con.close()
 
     # 新行在整张表里的 1-based 位置；前端据此直接跳到所在页
+    # 筛选视图里点「＋行」：按当前筛选把新行放到最后一条命中行后面，
+    # 不能只靠表尾 MAX(sort)+1（那会跑到筛选结果之外，看起来像没插入）。
+    if not (req.before_id or req.after_id) and isinstance(req.filters, dict) and req.filters:
+        try:
+            kb_sync.place_row_after_filter(tid, rid, req.filters)
+            _sort_row = q("SELECT sort FROM kb_row WHERE id=%s AND table_id=%s", (rid, tid), one=True)
+            if _sort_row:
+                new_sort = int(_sort_row['sort'])
+        except Exception as e:
+            print(f'[row] place after filter failed: {e!r}', flush=True)
     pos = q("SELECT COUNT(*) c FROM kb_row WHERE table_id=%s AND deleted=0 "
             "AND (sort<%s OR (sort=%s AND id<%s))", (tid, new_sort, new_sort, rid), one=True)['c'] + 1
     audit(tid, rid, 'create_row', {k: {'old': None, 'new': v} for k, v in clean.items()})
@@ -512,7 +555,8 @@ def create_row(tid: int, req: RowReq):
     if kb_sync.is_master(tid):
         try:
             back = kb_sync.reverse_create(
-                tid, rid, clean, actor=((AUTH_USER.get() or {}).get('username') or '')
+                tid, rid, clean, actor=((AUTH_USER.get() or {}).get('username') or ''),
+                view_filters=req.filters
             )
         except Exception as e:
             sync_error = str(e)[:300]

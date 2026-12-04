@@ -109,9 +109,118 @@ var GRID = null, GRID_RAF = 0;
 function gridRowH() {
   return (window.matchMedia && window.matchMedia('(max-width:860px)').matches) ? 42 : 40;
 }
+
+/* ============ 行选择（勾选后批量操作） ============ */
+var ROW_SEL = Object.create(null), ROW_SEL_TID = null;
+function rowSelIds() {
+  return Object.keys(ROW_SEL).map(Number).filter(function (id) { return isFinite(id); });
+}
+function rowSelCount() { return rowSelIds().length; }
+function rowSelHas(id) { return !!ROW_SEL[id]; }
+function setRowSel(id, on) {
+  if (on) ROW_SEL[id] = 1; else delete ROW_SEL[id];
+  syncRowSelUI(); syncBatchBar();
+}
+function clearRowSel() {
+  ROW_SEL = Object.create(null);
+  syncRowSelUI(); syncBatchBar();
+}
+function pruneRowSel(rows) {
+  var live = Object.create(null);
+  (rows || []).forEach(function (r) { live[r.id] = 1; });
+  Object.keys(ROW_SEL).forEach(function (id) { if (!live[id]) delete ROW_SEL[id]; });
+}
+function syncRowSelUI() {
+  var all = document.getElementById('row-select-all');
+  var rows = (GRID && GRID.d && Array.isArray(GRID.d.rows)) ? GRID.d.rows : [];
+  var picked = rows.filter(function (r) { return rowSelHas(r.id); }).length;
+  if (all) {
+    all.checked = rows.length > 0 && picked === rows.length;
+    all.indeterminate = picked > 0 && picked < rows.length;
+    all.disabled = rows.length === 0;
+  }
+  document.querySelectorAll('#tbody [data-row-check]').forEach(function (cb) {
+    cb.checked = rowSelHas(+cb.getAttribute('data-row-check'));
+  });
+}
+function syncBatchBar() {
+  var bar = document.getElementById('batch-bar');
+  if (!bar) return;
+  var n = rowSelCount();
+  bar.style.display = n ? 'flex' : 'none';
+  var label = document.getElementById('batch-count');
+  if (label) label.textContent = '已选 ' + n + ' 行';
+}
+function toggleAllRows(on) {
+  if (!GRID || !GRID.d) return;
+  (GRID.d.rows || []).forEach(function (r) {
+    if (on) ROW_SEL[r.id] = 1; else delete ROW_SEL[r.id];
+  });
+  syncRowSelUI(); syncBatchBar();
+}
+function batchCellText(v) {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) v = v.join('、');
+  if (typeof v === 'boolean') return v ? '是' : '否';
+  return String(v).replace(/\t/g, ' ').replace(/\r?\n/g, ' ');
+}
+function batchCopySelected() {
+  if (!GRID || !GRID.d) return;
+  var rows = (GRID.d.rows || []).filter(function (r) { return rowSelHas(r.id); });
+  if (!rows.length) { toast('请先勾选行'); return; }
+  var cols = curCols();
+  var lines = [cols.map(function (c) { return batchCellText(c.label); }).join('\t')];
+  rows.forEach(function (r) {
+    lines.push(cols.map(function (c) { return batchCellText(r.data[c.key]); }).join('\t'));
+  });
+  copyText(lines.join('\n'));
+}
+function batchDeleteSelected() {
+  if (!canEditRows()) { toast('只读权限，不能删除'); return; }
+  if (!GRID || !GRID.d) return;
+  var rows = (GRID.d.rows || []).filter(function (r) { return rowSelHas(r.id); });
+  if (!rows.length) { toast('请先勾选行'); return; }
+  appConfirm('批量删除',
+    '确定删除选中的 <b>' + rows.length + '</b> 行？'
+    + '<div class="del-row-sub">删除后从当前表移除；如果这些行在副本里，主表对应行也会一起删除。</div>',
+    '删除 ' + rows.length + ' 行', true).then(function (ok) {
+    if (!ok) return;
+    var ids = rows.map(function (r) { return r.id; });
+    showBusy('正在删除 ' + ids.length + ' 行…');
+    api('/api/tables/' + state.tid + '/rows/bulk-delete', 'POST', { ids: ids })
+      .then(function (res) {
+        var deleted = (res && res.deleted) || [];
+        var errors = (res && res.errors) || [];
+        clearRowSel();
+        invalidateRows(state.tid);
+        refreshMeta(state.tid).then(loadRows, loadRows);
+        var msg = '已删除 ' + deleted.length + ' 行';
+        if (errors.length) msg += '，' + errors.length + ' 行未删除';
+        toast(msg);
+      })
+      .catch(function (e) { toast('批量删除失败：' + e.message); })
+      .then(hideBusy, hideBusy);
+  });
+}
+function initBatchBar() {
+  var bar = document.getElementById('batch-bar');
+  if (!bar || bar._bound) return;
+  bar._bound = true;
+  var copy = document.getElementById('batch-copy');
+  var del = document.getElementById('batch-delete');
+  var clear = document.getElementById('batch-clear');
+  if (copy) copy.onclick = batchCopySelected;
+  if (del) del.onclick = batchDeleteSelected;
+  if (clear) clear.onclick = clearRowSel;
+  var all = document.getElementById('row-select-all');
+  if (all) all.onchange = function () { toggleAllRows(this.checked); };
+  syncBatchBar();
+}
 function gridRowHtml(r, gi, cols, canEdit) {
   var idx = state.size > 0 ? (state.page - 1) * state.size + gi + 1 : gi + 1;
-  var html = '<tr data-rid="' + r.id + '"><td class="idx-col" title="行 #' + r.id + ' · 双击打开/关闭行详情 · 拖动可调整顺序">' + idx + '</td>';
+  var html = '<tr data-rid="' + r.id + '"><td class="sel-col"><input type="checkbox" class="row-check" data-row-check="' + r.id + '"'
+    + (rowSelHas(r.id) ? ' checked' : '') + ' aria-label="选择第 ' + idx + ' 行" title="选择此行"></td>'
+    + '<td class="idx-col" title="行 #' + r.id + ' · 双击打开/关闭行详情 · 拖动可调整顺序">' + idx + '</td>';
   cols.forEach(function (c) {
     var isF = c.type === 'formula';
     var cv = r.data[c.key];
@@ -146,12 +255,13 @@ function drawGridWindow(force) {
   if (!force && GRID.start === start && GRID.end === end) return;
   GRID.start = start; GRID.end = end;
   hideRowInsert();
-  var html = '', colspan = GRID.cols.length + 2;
+  var html = '', colspan = GRID.cols.length + 3;
   if (start > 0) html += '<tr class="vsp"><td colspan="' + colspan + '" style="height:' + (start * rowH) + 'px"></td></tr>';
   for (var i = start; i < end; i++) html += gridRowHtml(GRID.d.rows[i], i, GRID.cols, GRID.canEdit);
   if (end < total) html += '<tr class="vsp"><td colspan="' + colspan + '" style="height:' + ((total - end) * rowH) + 'px"></td></tr>';
   $('tbody').innerHTML = html;
   paintSel();
+  syncRowSelUI();
 }
 function onGridScroll() {
   hideRowInsert();
@@ -268,9 +378,12 @@ function renderRows(d) {
   var pages = state.size > 0 ? Math.max(1, Math.ceil(d.total / state.size)) : 1;
   var cols = curCols();
   var canEdit = canEditRows();
+  if (ROW_SEL_TID !== state.tid) { ROW_SEL = Object.create(null); ROW_SEL_TID = state.tid; }
+  pruneRowSel(d.rows);
   GRID = { d: d, cols: cols, canEdit: canEdit, rowH: gridRowH(), start: -1, end: -1 };
   ensureServerViews(state.tid);          // 团队视图：打开表时预取，视图菜单里直接可用
   drawGridWindow(true);
+  syncBatchBar();
   var emptyEl = $('empty');
   if (d.total) { emptyEl.style.display = 'none'; }
   else {
@@ -709,7 +822,7 @@ function initRowInsert() {
     try {
       var seed = filterSeedData();
       var res = await api('/api/tables/' + state.tid + '/rows', 'POST',
-        { data: seed, before_id: target.before_id, after_id: target.after_id });
+        { data: seed, before_id: target.before_id, after_id: target.after_id, filters: state.filters || {} });
       if (state.size > 0 && res.pos) state.page = Math.max(1, Math.ceil(res.pos / state.size));
       await refreshMeta(state.tid);
       await loadRows();
@@ -728,6 +841,12 @@ function initRowInsert() {
 
 function initTbodyEvents() {
   var tb = $('tbody');
+  tb.addEventListener('change', function (e) {
+    var cb = e.target.closest('[data-row-check]');
+    if (!cb) return;
+    e.stopPropagation();
+    setRowSel(+cb.getAttribute('data-row-check'), cb.checked);
+  });
   tb.addEventListener('click', function (e) {
     // 拖选结束时浏览器还会补发一次 click；不拦住的话会被当成单击，
     // selectCell 把刚拖出来的区域重置成一格，表现就是“松开就掉”。
@@ -784,5 +903,6 @@ function initTbodyEvents() {
       selectCell(td); openEdit(td, null, e);   // 编辑时保留同一个虚影框，不额外画一层矩形边线
     }
   });
+  initBatchBar();
 }
 
