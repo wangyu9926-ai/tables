@@ -295,6 +295,7 @@ function drawGridWindow(force) {
   if (end < total) html += '<tr class="vsp"><td colspan="' + colspan + '" style="height:' + ((total - end) * rowH) + 'px"></td></tr>';
   $('tbody').innerHTML = html;
   paintSel();
+  if (typeof refreshFillHandle === 'function') refreshFillHandle();
 }
 function onGridScroll() {
   hideRowInsert();
@@ -302,6 +303,7 @@ function onGridScroll() {
   if (wrapEl) wrapEl.classList.toggle('scrolled', wrapEl.scrollTop > 4);
   var ae = document.activeElement;
   if (ae && ae.closest && ae.closest('.mt-editor')) { try { ae.blur(); } catch (e) {} }
+  if (typeof refreshFillHandle === 'function') refreshFillHandle();
   if (GRID_RAF) return;
   GRID_RAF = setTimeout(function () { GRID_RAF = 0; drawGridWindow(false); }, 16);
 }

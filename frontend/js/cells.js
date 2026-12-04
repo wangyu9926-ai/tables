@@ -87,6 +87,11 @@ function paintSel(){
   positionFillHandle(s);
 }
 function hideFillHandle(){ var h = $('fill-handle'); if (h) h.style.display = 'none'; }
+function refreshFillHandle(){
+  if (typeof SEL === 'undefined' || !SEL || !GRID) { hideFillHandle(); return; }
+  var s = selRange();
+  if (s) positionFillHandle(s); else hideFillHandle();
+}
 function positionFillHandle(s){
   var tb = $('tbody'); if (!tb) return;
   var endKey = GRID.cols[s.c1].key, endCell = null;
