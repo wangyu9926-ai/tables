@@ -234,15 +234,6 @@ def list_rows(tid: int, page: int = 1, size: int = 50, q: str = '',
                 match(r['data'].get(c), s, (bykey.get(c) or {}).get('type') or 'text')
                 for c, s in multi.items() if s)]
 
-    if not sort:
-        # 「＋行」自动新增的行：放在当前筛选结果末尾，按初次插入时间升序；
-        # 老数据/手工插入（auto_order=0）保持原 sort 顺序，不动。
-        auto_rows = [r for r in data_rows if r.get('auto_order')]
-        if auto_rows:
-            old_rows = [r for r in data_rows if not r.get('auto_order')]
-            auto_rows.sort(key=lambda r: (str(r.get('created_at') or ''), int(r.get('id') or 0)))
-            data_rows = old_rows + auto_rows
-
     if sort:
         col = next((c for c in cols if c['key'] == sort), None)
         is_num = col and col['type'] in ('number', 'formula', 'date')
