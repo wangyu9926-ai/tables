@@ -844,6 +844,10 @@ function confirmDeleteSheet() {
     '删除「<b>' + esc(t.name) + '</b>」？<br><span style="color:var(--text-3)">表内所有行会一并删除。</span>',
     '删除', true).then(function (ok) {
     if (!ok) return;
+    // 项目名必须在删除前取：删除后 PROJECTS 里可能已经没有这张表，
+    // 不能再靠全局 GROUPS 按组名找——不同项目允许同名分组，
+    // 否则 66号公路删「达人数据看板-抖音」会跳到牧马人同名的组。
+    var projectName = t.project || (curProject && curProject.name) || '';
     api('/api/tables/' + t.id, 'DELETE').then(function () {
       var gname = (t.group_name || t.name);
       META.tables = META.tables.filter(function (x) { return x.id !== t.id; });
@@ -852,9 +856,15 @@ function confirmDeleteSheet() {
       rebuildGroups(); rebuildProjects();
       if (curProject) curProject = PROJECTS.find(function (p) { return p.name === curProject.name; }) || curProject;
       toast('已删除 Sheet');
-      // 组里还有别的 Sheet 就留在当前组，别把人踢回项目页
-      var g = GROUPS.find(function (x) { return x.name === gname && x.sheets.length; });
-      if (g) openSheet(g.sheets[0].id); else goProject();
+      // 只在当前项目里找同组；组里还有别的 Sheet 就留在当前组，
+      // 否则回到当前项目，不能跨项目跳到别的同名组。
+      var project = PROJECTS.find(function (p) { return p.name === projectName; });
+      var scope = (project && project.groups) || (curProject && curProject.groups) || [];
+      var g = scope.find(function (x) { return x.name === gname && x.sheets.length; });
+      if (g) openSheet(g.sheets[0].id); else {
+        if (project) curProject = project;
+        goProject();
+      }
     }).catch(function (e) { toast('删除失败：' + e.message); });
   });
 }

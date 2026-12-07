@@ -472,13 +472,22 @@ function openColumnEdit(cid) {
 }
 
 async function refreshMeta(selectTid) {
+  var keepProject = (curProject && curProject.name) || '';
   META = await api('/api/meta');
   writeMetaCache(META);
   invalidateRows();
   rebuildGroups(); rebuildProjects();
   if (selectTid) state.tid = selectTid;
   if (!META.tables.some(function(t){return t.id===state.tid;})) {
-    state.tid = (GROUPS[0] && GROUPS[0].sheets[0]) ? GROUPS[0].sheets[0].id : null;
+    // 当前表被删掉时只在原项目里找下一张；不能回退到全局 GROUPS[0]，
+    // 否则会从 66号公路跳到牧马人。
+    var p = PROJECTS.find(function(x){ return x.name === keepProject; }) || PROJECTS[0];
+    var g = p && p.groups.find(function(x){ return x.sheets && x.sheets.length; });
+    if (p) curProject = p;
+    state.tid = g ? g.sheets[0].id : null;
+    if (!state.tid) {
+      if ($('table-view').classList.contains('on') && p) { openProject(p.name); return; }
+    }
   }
   if ($('table-view').classList.contains('on') && state.tid) {
     var t = META.tables.find(function (x) { return x.id === state.tid; });
