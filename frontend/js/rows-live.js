@@ -7,9 +7,18 @@ function displayFormat(c,v){
   if(v===null||v===undefined||v==='') return v;
   var opts=c&&c.options;
   var df=(opts&&!Array.isArray(opts))?opts.display_format:null;
-  if(!df) return v;
+  if(!df){
+    // 日期列即使没配置 display_format，也统一显示 ISO 日期；否则 04月24日
+    // 和 2026-04-24 会同时出现在同一列。
+    if(c&&c.type==='date'&&typeof normalizePastedDate==='function'){
+      var nd=normalizePastedDate(v);
+      if(/^\d{4}-\d{2}-\d{2}$/.test(nd)) return nd;
+    }
+    return v;
+  }
   if(df.kind==='date'){
-    var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
+    var dateValue = (typeof normalizePastedDate === 'function') ? normalizePastedDate(v) : v;
+    var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateValue));
     if(!m) return v;
     var p=df.pattern||'YYYY-MM-DD';
     return p.replace(/YYYY/g,m[1]).replace(/MM/g,m[2]).replace(/DD/g,m[3]);
@@ -395,7 +404,9 @@ document.addEventListener('keydown', function (e) {
       || (el && el.isContentEditable)) return;          // 焦点在控件上时交给控件自己  if (!$('table-view') || !$('table-view').classList.contains('on')) return;
   if ($('mask') || openFilter || document.querySelector('.cell-pop')) return;   // 弹窗/浮层打开时让它们处理键盘
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'c' || e.key === 'C')) {
-    if (copySelection()) e.preventDefault();
+    // Let the browser fire the native copy event; cells.js writes the selected
+    // matrix to clipboardData synchronously there. This avoids the async
+    // navigator.clipboard permission path inside the app iframe.
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;

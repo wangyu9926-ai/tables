@@ -19,6 +19,7 @@ function clearCellSel(){
   });
   SEL = null; SEL_DRAG = false; SEL_MOVED = false; FILL = null;
   hideFillHandle();
+  hideCellStats();
 }
 function selectCell(td, extend){
   var rc = cellRC(td);
@@ -72,7 +73,7 @@ function paintSel(){
   var tb = $('tbody'); if (!tb) return;
   tb.querySelectorAll('td.in-sel').forEach(function (t) { t.classList.remove('in-sel'); });
   var s = selRange();
-  if (!s) { hideFillHandle(); return; }
+  if (!s) { hideFillHandle(); hideCellStats(); return; }
   var rm = {}, cm = {};
   GRID.d.rows.forEach(function (r, i) { rm[r.id] = i; });
   GRID.cols.forEach(function (c, i) { cm[c.key] = i; });
@@ -85,6 +86,87 @@ function paintSel(){
     });
   });
   positionFillHandle(s);
+  scheduleCellStats(s);
+}
+function hideCellStats(){
+  var el = $('cell-stats');
+  if (el) el.classList.remove('on');
+}
+function statNumber(v){
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (v === null || v === undefined || v === '') return null;
+  var s = String(v).trim()
+    .replace(/[,\s，￥¥$]/g, '');
+  if (!s || s === '—') return null;
+  var pct = /%$/.test(s);
+  if (pct) s = s.slice(0, -1);
+  var m = /^(-?\d+(?:\.\d+)?)(万|亿|w|k)?$/i.exec(s);
+  if (!m) return null;
+  var n = parseFloat(m[1]);
+  if (!isFinite(n)) return null;
+  if (pct) n = n / 100;
+  var unit = (m[2] || '').toLowerCase();
+  if (unit === '万' || unit === 'w') n *= 10000;
+  else if (unit === '亿') n *= 100000000;
+  else if (unit === 'k') n *= 1000;
+  return n;
+}
+function formatStat(n){
+  return Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+}
+function scheduleCellStats(s){
+  if (typeof requestAnimationFrame !== 'function') { updateCellStats(s); return; }
+  if (window.__cellStatsRaf) cancelAnimationFrame(window.__cellStatsRaf);
+  window.__cellStatsRaf = requestAnimationFrame(function () {
+    window.__cellStatsRaf = 0;
+    updateCellStats(s);
+  });
+}
+function updateCellStats(s){
+  var el = $('cell-stats');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cell-stats';
+    document.body.appendChild(el);
+  }
+  var sum = 0, count = 0;
+  for (var ri = s.r0; ri <= s.r1; ri++) {
+    var row = GRID.d.rows[ri]; if (!row) continue;
+    for (var ci = s.c0; ci <= s.c1; ci++) {
+      var c = GRID.cols[ci];
+      if (!c || (c.type !== 'number' && c.type !== 'formula')) continue;
+      var n = statNumber((row.data || {})[c.key]);
+      if (n !== null) { sum += n; count += 1; }
+    }
+  }
+  if (count < 2) { el.classList.remove('on'); return; }
+  el.innerHTML = '';
+  [
+    ['计数', String(count)],
+    ['求和', formatStat(sum)],
+    ['平均值', formatStat(sum / count)]
+  ].forEach(function (item) {
+    var box = document.createElement('span'); box.className = 'cs-item';
+    var label = document.createElement('span'); label.className = 'cs-label'; label.textContent = item[0];
+    var value = document.createElement('span'); value.className = 'cs-value'; value.textContent = item[1];
+    box.appendChild(label); box.appendChild(value); el.appendChild(box);
+  });
+  var endTd = null;
+  var endKey = GRID.cols[s.c1] && GRID.cols[s.c1].key;
+  var tb = $('tbody');
+  Array.prototype.forEach.call(tb ? tb.querySelectorAll('td[data-f]') : [], function (td) {
+    if (td.getAttribute('data-f') !== endKey) return;
+    if (gridRowIndex(+td.closest('tr').getAttribute('data-rid')) === s.r1) endTd = td;
+  });
+  if (!endTd) { el.classList.remove('on'); return; }
+  var r = endTd.getBoundingClientRect();
+  el.classList.add('on');
+  var w = el.offsetWidth, h = el.offsetHeight;
+  var left = Math.min(window.innerWidth - w - 8, Math.max(8, r.right - w));
+  var top = r.bottom + 8;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+  el.style.left = Math.round(left) + 'px';
+  el.style.top = Math.round(top) + 'px';
 }
 function hideFillHandle(){ var h = $('fill-handle'); if (h) h.style.display = 'none'; }
 function refreshFillHandle(){
@@ -223,7 +305,17 @@ function fillSelectionWithValue(s, v){
   return fillRange(s, function () { return v; });
 }
 function copySelection(){
-  var s = selRange(); if (!s) return false;
+  var text = buildSelectionText();
+  if (text === null) return false;
+  var n = text.n;
+  var done = function () { toast('已复制 ' + n + ' 格'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text.value).then(done).catch(function(){ legacyCopyText(text.value); done(); });
+  } else { legacyCopyText(text.value); done(); }
+  return true;
+}
+function buildSelectionText(){
+  var s = selRange(); if (!s) return null;
   var lines = [];
   for (var ri = s.r0; ri <= s.r1; ri++) {
     var row = GRID.d.rows[ri], cells = [];
@@ -235,13 +327,26 @@ function copySelection(){
     }
     lines.push(cells.join('\t'));
   }
-  var text = lines.join('\n'), n = (s.r1 - s.r0 + 1) * (s.c1 - s.c0 + 1);
-  var done = function () { toast('已复制 ' + n + ' 格'); };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done).catch(function () { legacyCopyText(text); done(); });
-  } else { legacyCopyText(text); done(); }
-  return true;
-}function legacyCopyText(text){
+  return { value: lines.join('\n'), n: (s.r1 - s.r0 + 1) * (s.c1 - s.c0 + 1) };
+}
+/* Ctrl+C 走浏览器原生 copy 事件：同步写入 clipboardData，避免 iframe 里
+   navigator.clipboard 权限异步失败导致的“复制没反应/慢半拍”。 */
+document.addEventListener('copy', function (e) {
+  var el = document.activeElement;
+  var tag = el && el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
+  if (!$('table-view') || !$('table-view').classList.contains('on')) return;
+  if ($('mask') || openFilter) return;
+  if (!SEL || !document.querySelector('#tbody td.cell-sel')) return;
+  var text = buildSelectionText();
+  if (!text) return;
+  if (e.clipboardData && e.clipboardData.setData) {
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text.value);
+    toast('已复制 ' + text.n + ' 格');
+  }
+});
+function legacyCopyText(text){
   var ta = document.createElement('textarea');
   ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
   document.body.appendChild(ta); ta.select();
@@ -531,6 +636,35 @@ function submitCellValue(c,v){
   }
   return v;
 }
+/* 粘贴/填充时按列类型归一化。日期列允许 12月21日、12/21、2026年12月21日
+   等常见来源格式，统一落成 YYYY-MM-DD，避免同一列里中文日期和 ISO 日期共存。 */
+function normalizePastedDate(v){
+  var s=String(v==null?'':v).trim();
+  if(!s) return null;
+  s=s.replace(/\s+(?:[0-2]?\d:[0-5]\d(?::[0-5]\d)?).*$/,'');
+  var y=new Date().getFullYear(), m;
+  if((m=/^(\d{4})[-\/.年](\d{1,2})[-\/.月](\d{1,2})(?:[日号])?$/.exec(s))){
+    y=+m[1];
+  } else if((m=/^(\d{4})(\d{2})(\d{2})$/.exec(s))){
+    y=+m[1];
+  } else if((m=/^(\d{1,2})[-\/.月](\d{1,2})(?:[日号])?$/.exec(s))){
+    var mm=+m[1], dd=+m[2];
+    m=[null,y,mm,dd];
+  } else if((m=/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s))){
+    y=+m[3]; var mm2=+m[1], dd2=+m[2]; m=[null,y,mm2,dd2];
+  } else {
+    return s;
+  }
+  var mo=+m[2], da=+m[3];
+  if(mo<1||mo>12||da<1||da>31) return s;
+  function p(n){ return (n<10?'0':'')+n; }
+  return y+'-'+p(mo)+'-'+p(da);
+}
+function normalizePastedValue(c,v){
+  if(v===null||v===undefined||v==='') return null;
+  if(c&&c.type==='date') return normalizePastedDate(v);
+  return v;
+}
 function openEdit(td, seed, ev){
   if(td.querySelector('input')||document.querySelector('.cell-pop')) return;   // 已在编辑
   var c=colByKey(td.getAttribute('data-f'));
@@ -549,7 +683,7 @@ function openEdit(td, seed, ev){
   var rawVal=(ROWDATA[rid]||{})[c.key];
   var raw;
   if(c.type==='number') raw=cellPlainText(td);                 // 显示值（百分比保留），提交时还原
-  else if(c.type==='date') raw=String(rawVal==null?'':rawVal).slice(0,10);
+  else if(c.type==='date') raw=normalizePastedDate(rawVal) || String(rawVal==null?'':rawVal).slice(0,10);
   else raw=(typeof rawVal==='string'||typeof rawVal==='number')?String(rawVal):cellPlainText(td);
   if(raw==='—')raw='';
   var orig=td.innerHTML;

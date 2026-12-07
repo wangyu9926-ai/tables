@@ -175,6 +175,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible,
 #tbody td.fill-target { background:#e6f7ee; }
 #fill-handle { position:fixed; width:8px; height:8px; background:#3370ff; border:1px solid #fff;
   border-radius:1px; z-index:40; cursor:crosshair; display:none; box-shadow:0 0 0 1px rgba(0,0,0,.18); }
+#cell-stats { position:fixed; z-index:45; display:none; align-items:center; gap:12px;
+  padding:7px 11px; border:1px solid var(--line, #e5e6eb); border-radius:8px;
+  background:var(--panel, #fff); color:var(--text, #1f2329);
+  box-shadow:0 6px 18px rgba(0,0,0,.12); font-size:12px; pointer-events:none; white-space:nowrap; }
+#cell-stats.on { display:flex; }
+#cell-stats .cs-item { display:flex; align-items:center; gap:4px; }
+#cell-stats .cs-label { color:var(--text-3, #8a8f98); }
+#cell-stats .cs-value { font-weight:600; font-variant-numeric:tabular-nums; }
 body.filling, body.filling * { cursor:crosshair !important; user-select:none; }
 .ctx-caption { padding:6px 12px 2px; font-size:var(--fs-xs); color:var(--text-3); }
 .ctx-sub { margin-left:8px; font-size:var(--fs-xs); color:var(--text-3); }

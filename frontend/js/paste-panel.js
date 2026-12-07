@@ -17,7 +17,9 @@ function pasteMatrix(td, text) {
   var s = selRange();
   // 只复制了一个值、却选了一片：铺满选区（和 Excel 一样）
   if (m.length === 1 && m[0].length === 1 && s && (s.r1 > s.r0 || s.c1 > s.c0)) {
-    fillSelectionWithValue(s, m[0][0] === '' ? null : m[0][0]);
+    fillRange(s, function (ri, ci) {
+      return normalizePastedValue(GRID.cols[ci], m[0][0] === '' ? null : m[0][0]);
+    });
     return;
   }
   var nCol = 0; m.forEach(function (x) { nCol = Math.max(nCol, x.length); });
@@ -28,8 +30,9 @@ function pasteMatrix(td, text) {
     var row = GRID.d.rows[startRow + y], data = {};
     for (var x = 0; x < nCol; x++) {
       if (m[y][x] === undefined) continue;
-      var c = cols[startCol + x], v = String(m[y][x]);
-      data[c.key] = v === '' ? null : v;
+      var c = cols[startCol + x];
+      var v = normalizePastedValue(c, m[y][x]);
+      data[c.key] = v;
     }
     if (!Object.keys(data).length) continue;
     if (row) {
