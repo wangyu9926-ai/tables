@@ -25,8 +25,7 @@ function anaCol(tid, key) {
 }
 function anaSheetName(t) {
   if (!t) return '';
-  var a = String(t.name || '').split('·');
-  return a.length > 1 ? a[a.length - 1] : t.name;
+  return (typeof tableShortName === 'function') ? tableShortName(t) : String(t.name || '');
 }
 function anaEmpty(el, text, extra) {
   el.innerHTML = '<div class="ana-empty"><div class="ana-empty-t">' + esc(text) + '</div>'
@@ -132,7 +131,7 @@ function renderAnaChrome() {
   (META.tables || []).forEach(function (t) { if ((t.count || 0) > 50000 && (!big || t.count > big.count)) big = t; });
   var sub = $('ana-sub');
   if (sub) {
-    sub.textContent = pname + (big ? ' · 「' + String(big.name).split('·').pop() + '」' + big.count + ' 行，整表加载会慢' : '');
+    sub.textContent = pname + (big ? ' · 「' + anaSheetName(big) + '」' + big.count + ' 行，整表加载会慢' : '');
     sub.style.color = big ? '#b26a00' : '';
     sub.title = big ? '单表超过 5 万行时，分析页会把整张表拉到浏览器里聚合；数据量大建议先汇总成小表再分析。' : '';
   }

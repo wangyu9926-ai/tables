@@ -1338,7 +1338,7 @@ def validate_expr(expr, cols, project=None, xt_check=None, pending=None):
         tname, mfield, take = lit(0), lit(1), lit(3)
         if not tname or not mfield:
             return False, (f'{fn} 的表名、匹配字段要用双引号写死，'
-                           f'例如 LOOKUP("达人建联表-抖音·Sheet1","达人昵称",{{达人昵称}},"粉丝数")')
+                           f'例如 LOOKUP("组·Sheet","匹配字段",{{匹配字段}},"取值字段")')
         if pending and tname == pending.get('name'):
             is_pending, t = True, pending
         else:
@@ -1353,7 +1353,7 @@ def validate_expr(expr, cols, project=None, xt_check=None, pending=None):
             return False, f'表「{tname}」没有字段「{mfield}」'
         if fn != 'COUNTIF':
             if not take:
-                return False, f'{fn} 还需要第 4 个参数：取值字段（双引号，例如 "粉丝数"）'
+                return False, f'{fn} 还需要第 4 个参数：取值字段（双引号，例如 "取值字段"）'
             if take not in tcols:
                 return False, f'表「{tname}」没有字段「{take}」'
 

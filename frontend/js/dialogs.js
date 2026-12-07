@@ -22,7 +22,7 @@ function openApiKeys() {
   var t = curTable();
   if (!t) return;
   var tid = t.id;
-  var shortName = t.name.split('·').pop();
+  var shortName = (typeof tableShortName === 'function') ? tableShortName(t) : t.name;
   var cols = (t.columns || []).filter(function (c) { return c.type !== 'formula'; });
   var sampleKey = cols.length ? cols[0].label : '列名';
   var sampleVal = '示例';

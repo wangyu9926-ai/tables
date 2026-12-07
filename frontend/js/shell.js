@@ -389,7 +389,7 @@ function openProject(name) {
   $('proj-name').textContent = curProject.name;
   $('proj-count').textContent = '';
   var html = curProject.groups.map(function (g) {
-    var sheets = g.sheets.map(function (s) { return s.name.split('·')[1] || s.name; });
+    var sheets = g.sheets.map(function (s) { return tableShortName(s); });
     return '<div class="home-card" data-g="' + esc(g.name) + '">'
       + '<div class="hc-name">' + esc(g.name) + '</div>'
       + '<div class="hc-meta">' + esc(sheets.join(' · ')) + '</div></div>';
@@ -557,6 +557,15 @@ function applyPinnedFilter(tid) {
 }
 
 function curGroupName(t) { return t ? (t.group_name || t.name) : ''; }
+/* 只取 Sheet 短名：优先按真实 group_name 前缀切，避免表名/短名里再出现
+   「·」时被 split('·')[1] 截断；未分组表返回完整表名。 */
+function tableShortName(t) {
+  var name = typeof t === 'string' ? t : ((t && t.name) || '');
+  var group = (t && typeof t === 'object' && t.group_name) ? String(t.group_name) : '';
+  if (group && name.indexOf(group + '·') === 0) return name.slice(group.length + 1);
+  var i = name.indexOf('·');
+  return i >= 0 ? name.slice(i + 1) : name;
+}
 /* 顶部标题：有分组才显示「组 · Sheet」；未分组表只显示表名，
    否则 66号公路这种组名回退成表名的项目会显示成「汇总 · 汇总」。 */
 function tableDisplayName(t) {
@@ -564,8 +573,7 @@ function tableDisplayName(t) {
   var name = String(t.name || '');
   var group = String(t.group_name || '');
   if (!group || name === group) return name;
-  var short = name.indexOf(group + '·') === 0 ? name.slice(group.length + 1) : name;
-  return group + ' · ' + short;
+  return group + ' · ' + tableShortName(t);
 }
 function renderAll() {
   if ($('analysis-view').classList.contains('on')) {
@@ -670,10 +678,7 @@ function startRenameGroup(el, oldName) {
         await api('/api/groups/rename', 'PATCH',
           { project: (curProject ? curProject.name : ''), old_name: oldName, new_name: val });
         grp.sheets.forEach(function (s) {
-          var short = '';
-          if (s.name.indexOf(oldName + '·') === 0) short = s.name.slice(oldName.length + 1);
-          else if (s.name.indexOf('·') !== -1) short = s.name.split('·')[1];
-          else if (s.name !== oldName) short = s.name;
+          var short = s.name === oldName ? '' : tableShortName(s);
           s.group_name = val;
           s.name = short ? val + '·' + short : val;
         });
@@ -773,7 +778,7 @@ function renderSheetBar() {
   var g = curGroup();
   var html = g.sheets.map(function (s) {
     return '<span class="sheet-tab'+(s.id===state.tid?' on':'')+'" data-id="'+s.id+'">'
-      + esc(s.name.split('·')[1]||s.name) + '</span>';
+      + esc(tableShortName(s)) + '</span>';
   }).join('');
   html += '<span class="sheet-tab sheet-add" id="sheet-add" title="新增 Sheet" aria-label="新增 Sheet">'
        + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>'
@@ -917,7 +922,7 @@ function startRenameTab(el) {
   var id = +el.getAttribute('data-id');
   var t = META.tables.find(function (x) { return x.id === id; });
   if (!t || t.my_role !== 'editor') { toast('只读权限，不能重命名'); return; }
-  var old = t.name.split('·')[1] || t.name;
+  var old = tableShortName(t);
   var w = Math.round(el.getBoundingClientRect().width);
   el.classList.add('editing');
   el.style.width = Math.max(56, w) + 'px';

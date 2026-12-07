@@ -8,7 +8,7 @@ function openSyncMgr() {
   if (!t) return;
   if (!(ME && ME.role === 'admin')) { toast('需要管理员权限'); return; }
   var timer = null;
-  var short = t.name.split('·')[1] || t.name;
+  var short = tableShortName(t);
   var body = '<div class="sync-sec" style="margin-top:0">已配置的汇总规则</div>'
     + '<div id="sync-rules"><div class="sync-empty">加载中…</div></div>'
     + '<div class="sync-sec">新增 / 修改汇总规则</div>'
@@ -197,7 +197,7 @@ function openFieldMgr() {
       + '<button class="fm-del" data-edit="'+c.id+'" title="编辑列">✎</button>'
       + '<button class="fm-del" data-del="'+c.id+'" title="删除列">✕</button></div>';
   }).join('');
-  modal('字段管理 · '+(t.name.split('·')[1]||t.name),
+  modal('字段管理 · '+tableShortName(t),
     '<div class="fm-hint">隐藏列只影响显示，不是权限：有这张表访问权限的人仍能拿到隐藏列的值，敏感数据请用「用户管理 → 授权」隔离。</div>'
     + '<div id="fm-list">'+rows+'</div>'
     + '<div style="margin-top:10px"><button class="btn btn-primary" id="fm-add">＋ 新增字段</button></div>',
@@ -511,7 +511,7 @@ function openCreateReplica() {
   var t = curTable();
   if (!t) return;
   var def = (t.name + ' 副本').slice(0, 160);
-  modal('建立副本 · ' + (t.name.split('·').pop() || t.name),
+  modal('建立副本 · ' + tableShortName(t),
     '<div style="font-size:var(--fs-md);line-height:1.8;color:var(--text-2)">'
     + '副本就是这张表的分身：<br>'
     + '· 两边数据<b>自动同步</b>——在哪边改都会同步到另一边；<br>'

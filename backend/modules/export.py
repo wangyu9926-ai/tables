@@ -37,7 +37,9 @@ def export_table(tid: int, fmt: str = ''):
             raise HTTPException(503, '服务器缺少 openpyxl，Excel 导出不可用（pip install -r requirements.txt）')
         wb = Workbook()
         ws = wb.active
-        ws.title = ((t['name'].split('·')[1] if '·' in t['name'] else t['name']) or 'Sheet1')[:31]
+        # 单表导出也用完整表名，避免「组·Sheet」被截成只有 Sheet 后
+        # 与同组其他 Sheet 混淆。
+        ws.title = _sheet_title(str(t.get('name') or ''), set())
         head_font = Font(bold=True)
         head_fill = PatternFill('solid', fgColor='F2F4F7')
         for j, c in enumerate(cols, 1):

@@ -662,7 +662,7 @@ function openDedupe() {
       + '<input type="checkbox" data-dd-key="' + esc(c.key) + '" checked> ' + esc(c.label) + '</label>';
   }).join('');
   var hasFilter = !!Object.keys(state.filters || {}).length;
-  modal('清理重复行 · ' + (t.name.split('·').pop() || t.name),
+  modal('清理重复行 · ' + tableShortName(t),
     '<div class="hint">默认勾选所有非公式列 = 整行完全相同才算重复；只勾部分列 = 按这些列判重。每组保留最早的一行。</div>'
     + '<div class="frm"><label>判重列</label><div id="dd-keys" style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px 10px">' + keyHtml + '</div></div>'
     + (hasFilter ? '<label class="cm-check"><input type="checkbox" id="dd-filter" checked> 只处理当前筛选结果</label>' : '')

@@ -770,7 +770,7 @@ $('btn-hist').onclick=async function(){
       +   (info.diffs.length?'<div class="hist-diff">'+info.diffs.join('<br>')+'</div>':'')
       + '</div></div>';
   }).join(''):'<div class="dr-empty">暂无变动记录</div>';
-  modal('变动历史 · '+(t.name.split('·')[1]||t.name),
+  modal('变动历史 · '+tableShortName(t),
     '<div class="hist-tbl">表：'+esc(t.name)+'</div>'+rows,
     '<button class="btn" id="hx">关闭</button>',
     function(root){ root.querySelector('.box').classList.add('wide'); $('hx').onclick=closeModal;});
