@@ -39,13 +39,26 @@ function readOrder() {
   catch (e) { return {}; }
 }
 function writeOrder(o) { try { localStorage.setItem(ORDER_KEY, JSON.stringify(o)); } catch (e) {} }
+/* 分组顺序只在本机保存。不同项目允许同名分组，key 必须带项目，
+   否则拖动 66号公路的「达人数据看板-抖音」会顺带改牧马人同名组的顺序。 */
+function groupOrderKey(g) {
+  if (!g) return '';
+  return (g.project ? g.project + '\u0000' : '') + (g.name || '');
+}
+function orderIndexOf(arr, g, legacyName) {
+  var key = groupOrderKey(g);
+  var i = arr.indexOf(key);
+  if (i >= 0) return i;
+  // 兼容旧版本只存组名的数据
+  return legacyName === undefined ? arr.indexOf(g && g.name) : arr.indexOf(legacyName);
+}
 /* 把本机保存的顺序套到分组/页签上；没拖过的保持原来的表结构顺序 */
 function applyUserOrder(groups) {
   var o = readOrder();
   if (!groups || !groups.length) return groups;
   if (o.g && o.g.length) {
     groups.sort(function (a, b) {
-      var ia = o.g.indexOf(a.name), ib = o.g.indexOf(b.name);
+      var ia = orderIndexOf(o.g, a), ib = orderIndexOf(o.g, b);
       if (ia < 0 && ib < 0) return 0;
       if (ia < 0) return 1;
       if (ib < 0) return -1;
@@ -53,7 +66,7 @@ function applyUserOrder(groups) {
     });
   }
   groups.forEach(function (g) {
-    var ord = (o.s || {})[g.name];
+    var ord = (o.s || {})[groupOrderKey(g)] || (o.s || {})[g.name];
     if (ord && ord.length) {
       g.sheets.sort(function (a, b) {
         var ia = ord.indexOf(a.id), ib = ord.indexOf(b.id);
@@ -214,7 +227,7 @@ function rebuildProjects() {
     var prj = map[k], gmap = Object.create(null);
     prj.groups.forEach(function (t) {
       var g = t.group_name || t.name;
-      if (!gmap[g]) gmap[g] = {name:g, icon:t.icon||'📄', sheets:[]};
+      if (!gmap[g]) gmap[g] = {name:g, project:prj.name, icon:t.icon||'📄', sheets:[]};
       gmap[g].sheets.push(t);
     });
     var groups = Object.keys(gmap).map(function (g) {

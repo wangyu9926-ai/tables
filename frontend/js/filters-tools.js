@@ -857,7 +857,12 @@ function enableDragSort(container, selector, axis, onDone, endBeforeEl) {
 
 /* 侧栏分组排序：只存在本机（按账号），不改数据库、不影响别人 */
 enableDragSort($('sb-list'), '.sb-item', 'y', function () {
-  var names = Array.from($('sb-list').querySelectorAll('.sb-item')).map(function (x) { return x.getAttribute('data-g'); });
+  var groups = curProject ? curProject.groups : GROUPS;
+  var names = Array.from($('sb-list').querySelectorAll('.sb-item')).map(function (x) {
+    var name = x.getAttribute('data-g');
+    var g = groups.find(function (it) { return it.name === name; });
+    return g ? groupOrderKey(g) : name;
+  });
   var o = readOrder(); o.g = names; writeOrder(o);
   // GROUPS 和 curProject.groups 是两套对象：只排序 GROUPS 时，
   // 侧栏重绘读 curProject.groups 会马上弹回原顺序。
@@ -871,7 +876,9 @@ enableDragSort($('sb-list'), '.sb-item', 'y', function () {
 enableDragSort($('sheet-bar'), '.sheet-tab[data-id]', 'x', function () {
   var g = curGroup(); if (!g) return;
   var tids = Array.from($('sheet-bar').querySelectorAll('.sheet-tab[data-id]')).map(function (x) { return +x.getAttribute('data-id'); });
-  var o = readOrder(); o.s = o.s || {}; o.s[g.name] = tids; writeOrder(o);
+  var o = readOrder(); o.s = o.s || {};
+  o.s[groupOrderKey(g)] = tids;
+  writeOrder(o);
   applyUserOrder(GROUPS);
   if (curProject) applyUserOrder(curProject.groups);
   renderSheetBar();
