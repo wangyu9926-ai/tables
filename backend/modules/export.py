@@ -8,12 +8,15 @@ router = APIRouter()
 
 
 def _sheet_title(name: str, used: set[str]) -> str:
-    title = (name.split('·', 1)[1] if '·' in name else name) or 'Sheet1'
-    title = re.sub(r'[\[\]:*?/\\]', '_', title).strip() or 'Sheet1'
-    title = title[:31]
+    # 用完整表名（含「分组 · Sheet」），不要只取 · 后面的部分；否则
+    # “达人数据看板-抖音 · 汇总”“达人建联表-抖音 · 汇总”会重名成“汇总”。
+    title = (name or 'Sheet1').strip() or 'Sheet1'
+    title = re.sub(r'[\[\]:*?/\\]', '_', title)
+    title = title[:31] or 'Sheet1'
     base, n = title, 2
     while title.lower() in used:
-        title = (base[:28] + '_' + str(n))[:31]
+        suffix = '_' + str(n)
+        title = (base[:31 - len(suffix)] + suffix)
         n += 1
     used.add(title.lower())
     return title
