@@ -482,7 +482,7 @@ async function refreshMeta(selectTid) {
   }
   if ($('table-view').classList.contains('on') && state.tid) {
     var t = META.tables.find(function (x) { return x.id === state.tid; });
-    if ($('tv-name')) setTvName(t, t ? curGroupName(t) + ' · ' + (t.name.split('·')[1] || t.name) : '');
+    if ($('tv-name')) setTvName(t, tableDisplayName(t));
     // 项目/组可能变了，重建当前项目引用
     curProject = PROJECTS.find(function (p) {
       return p.groups.some(function (g) { return g.sheets.some(function (s) { return s.id === state.tid; }); });

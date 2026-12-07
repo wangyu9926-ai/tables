@@ -436,7 +436,7 @@ function openSheet(tid, keepState) {
   $('proj-view').style.display = 'none';
   $('table-view').classList.add('on');
   liveConnect();                     // 实时刷新：换表就换一条推送连接
-  setTvName(t, t ? curGroupName(t) + ' · ' + (t.name.split('·')[1] || t.name) : '');
+  setTvName(t, tableDisplayName(t));
   $('btn-import').style.display = 'none';   // 导入已并进「导入 / 导出」下拉；保留隐藏按钮给移动端「更多」和旧入口调用
   syncFilterBtn(t);
   $('btn-analysis').style.display = (curProject && curProject.analysis_role) ? '' : 'none';
@@ -544,6 +544,16 @@ function applyPinnedFilter(tid) {
 }
 
 function curGroupName(t) { return t ? (t.group_name || t.name) : ''; }
+/* 顶部标题：有分组才显示「组 · Sheet」；未分组表只显示表名，
+   否则 66号公路这种组名回退成表名的项目会显示成「汇总 · 汇总」。 */
+function tableDisplayName(t) {
+  if (!t) return '';
+  var name = String(t.name || '');
+  var group = String(t.group_name || '');
+  if (!group) return name;
+  var short = name.indexOf(group + '·') === 0 ? name.slice(group.length + 1) : name;
+  return group + ' · ' + short;
+}
 function renderAll() {
   if ($('analysis-view').classList.contains('on')) {
     renderSidebar(); renderAnaChrome(); renderAnaDash();
@@ -659,7 +669,7 @@ function startRenameGroup(el, oldName) {
         if (curProject) curProject = PROJECTS.find(function (p) { return p.name === curProject.name; }) || curProject;
         renderSidebar(); renderSheetBar();
         var t = META.tables.find(function (x) { return x.id === state.tid; });
-        if (t && $('tv-name')) setTvName(t, curGroupName(t) + ' · ' + (t.name.split('·')[1] || t.name));
+        if (t && $('tv-name')) setTvName(t, tableDisplayName(t));
         toast('已重命名为 ' + val);
         return;
       } catch (e) {
@@ -902,7 +912,7 @@ function startRenameTab(el) {
         if (rec) rec.name = res.name || rec.name;
         writeMetaCache(META);
         rebuildGroups(); rebuildProjects();
-        if ($('tv-name') && state.tid === id) setTvName(rec, curGroupName(rec) + ' · ' + val);
+        if ($('tv-name') && state.tid === id) setTvName(rec, tableDisplayName(rec));
         renderSidebar(); renderSheetBar();
         toast('已重命名为 ' + val);
         return;
