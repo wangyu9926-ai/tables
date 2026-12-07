@@ -361,72 +361,6 @@ function enterProject(name) {
   if (!ME && AUTH_ON) { openLogin(); return; }
   openProject(name);
 }
-function dtPastedToCsv(text) {
-  var raw = String(text || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-  if (!raw.trim()) return '';
-  var lines = raw.split('\n');
-  var delim = lines.some(function (l) { return l.indexOf('\t') >= 0; }) ? '\t' : null;
-  var rows = delim ? lines.map(function (l) { return l.split(delim); }) : null;
-  function q(v) {
-    v = String(v == null ? '' : v);
-    return '"' + v.replace(/"/g, '""') + '"';
-  }
-  if (rows) return rows.map(function (r) { return r.map(q).join(','); }).join('\n');
-  // 没有 TSV 分隔符时按行原样交给 CSV 解析（单列表格）
-  return lines.map(function (l) { return q(l); }).join('\n');
-}
-function openDingTalkPasteImport(text) {
-  var csv = dtPastedToCsv(text);
-  if (!csv) { toast('先把钉钉表格复制粘贴进来'); return; }
-  if (!ME) { toast('请先登录'); return; }
-  var name = ((curProject && curProject.name) || '钉钉导入') + '-钉钉导入.csv';
-  var file = new File([csv], name, { type: 'text/csv;charset=utf-8' });
-  IMP = {
-    step: 1, file: file, filename: name, preview: null, sheet: '', headerRow: 1,
-    target: 'new', projectImport: true, autoNew: true,
-    mapping: null, columns: null, name: '', group: ''
-  };
-  closeModal();
-  impParse(file, '', 1);
-}
-function openDingTalkSource() {
-  if (!curProject) return;
-  var key = 'kb_dingtalk_source:' + curProject.name;
-  var saved = '';
-  try { saved = localStorage.getItem(key) || ''; } catch (e) {}
-  modal('原始数据（钉钉）',
-    '<div class="frm"><label>钉钉文档链接</label>'
-    + '<input id="dt-source-url" autocomplete="off" placeholder="粘贴钉钉文档 / 阿里文档链接" value="' + esc(saved) + '"></div>'
-    + '<div class="frm"><label>扫码后粘贴表格数据</label>'
-    + '<textarea id="dt-source-data" rows="6" placeholder="在钉钉文档里全选表格并复制，粘贴到这里"></textarea></div>',
-    '<button class="btn" id="dt-source-import" type="button">导入 Excel / CSV</button>'
-    + '<button class="btn" id="dt-source-clip" type="button">读取剪贴板</button>'
-    + '<button class="btn btn-primary" id="dt-source-paste" type="button">导入粘贴内容</button>'
-    + '<button class="btn" id="dt-source-open" type="button">打开并扫码登录</button>',
-    function (root) {
-      root.querySelector('#dt-source-import').onclick = function () {
-        closeModal();
-        openImport(true);
-      };
-      root.querySelector('#dt-source-clip').onclick = function () {
-        if (!navigator.clipboard || !navigator.clipboard.readText) { toast('浏览器不支持读取剪贴板，请直接粘贴'); return; }
-        navigator.clipboard.readText().then(function (text) {
-          root.querySelector('#dt-source-data').value = text || '';
-          toast('已读取剪贴板，检查后点「导入粘贴内容」');
-        }).catch(function () { toast('读取剪贴板失败，请在文本框里直接粘贴'); });
-      };
-      root.querySelector('#dt-source-paste').onclick = function () {
-        var text = root.querySelector('#dt-source-data').value;
-        openDingTalkPasteImport(text);
-      };
-      root.querySelector('#dt-source-open').onclick = function () {
-        var url = (root.querySelector('#dt-source-url').value || '').trim();
-        if (!/^https?:\/\//i.test(url)) { toast('请先粘贴有效的钉钉文档链接'); return; }
-        try { localStorage.setItem(key, url); } catch (e) {}
-        window.open(url, '_blank', 'noopener,noreferrer');
-      };
-    });
-}
 function openProject(name) {
   hideTableOnlyBtns();
   curProject = PROJECTS.find(function (p) { return p.name === name; }) || null;
@@ -457,14 +391,9 @@ function openProject(name) {
       + '<div class="hc-name">导入 Excel</div></div>';
     if (!html) html = '<div class="home-empty">暂无数据表</div>';
   }
-  // 原始数据入口：钉钉文档需要用户本人扫码登录，登录后从钉钉导出 Excel/CSV 再导入。
-  html += '<div class="home-card home-empty-card" id="proj-doc-source">'
-    + '<div class="hc-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M4 17.5h16"/></svg></div>'
-    + '<div class="hc-name">原始数据（钉钉）</div></div>';
   $('proj-body').innerHTML = '<div class="home-grid">' + html + '</div>';
   if ($('empty-new-table')) $('empty-new-table').onclick = function () { openNewTable(''); };
   if ($('empty-import')) $('empty-import').onclick = function () { openImport(true); };
-  if ($('proj-doc-source')) $('proj-doc-source').onclick = openDingTalkSource;
   $('proj-body').querySelectorAll('.home-card[data-g]').forEach(function (card) {
     card.onclick = function () {
       var gname = card.getAttribute('data-g');
