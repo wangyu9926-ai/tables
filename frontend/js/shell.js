@@ -628,6 +628,22 @@ function startRenameGroup(el, oldName) {
     var val = ipt.value.trim();
     if (ok && val && val !== oldName) {
       try {
+        // 未分组的表在侧栏里也会显示成一个「组」（组名就是表名）。
+        // 这种条目双击必须改表名，不能去调 /api/groups/rename——
+        // 后端按 group_name 查分组，空 group_name 永远查不到，会报“分组不存在”。
+        var ungrouped = grp.sheets.length === 1 && !(grp.sheets[0].group_name || '');
+        if (ungrouped) {
+          var one = grp.sheets[0];
+          var renamed = await api('/api/tables/' + one.id + '/rename', 'PATCH', { short_name: val });
+          one.name = renamed.name || val;
+          writeMetaCache(META);
+          rebuildGroups(); rebuildProjects();
+          if (curProject) curProject = PROJECTS.find(function (p) { return p.name === curProject.name; }) || curProject;
+          renderSidebar(); renderSheetBar();
+          if (state.tid === one.id && $('tv-name')) setTvName(one, one.name);
+          toast('已重命名为 ' + val);
+          return;
+        }
         await api('/api/groups/rename', 'PATCH',
           { project: (curProject ? curProject.name : ''), old_name: oldName, new_name: val });
         grp.sheets.forEach(function (s) {
