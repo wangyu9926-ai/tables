@@ -650,10 +650,16 @@ function openExportMenu(){
     ? '<button type="button" class="ctx-item" id="export-import"><span>导入 Excel / CSV</span></button>' : '';
   m.innerHTML=imp
     + '<button type="button" class="ctx-item" data-fmt="csv"><span>导出 CSV</span></button>'
-    + '<button type="button" class="ctx-item" data-fmt="xlsx"><span>导出 Excel（.xlsx，含公式值、冻结表头）</span></button>';
+    + '<button type="button" class="ctx-item" data-fmt="xlsx"><span>导出 Excel（.xlsx，含公式值、冻结表头）</span></button>'
+    + (curProject ? '<button type="button" class="ctx-item" data-project-export="xlsx"><span>导出整个项目（全部 Sheet）</span></button>' : '');
   document.body.appendChild(m);
   var impEl=m.querySelector('#export-import');
   if(impEl) impEl.onclick=function(){ closeExportMenu(); openImport(false); };
+  var pe=m.querySelector('[data-project-export]');
+  if(pe) pe.onclick=function(){
+    closeExportMenu();
+    window.open('/api/projects/'+encodeURIComponent(curProject.name)+'/export?fmt=xlsx','_blank');
+  };
   var r=b.getBoundingClientRect();
   m.style.left=Math.max(8, Math.min(r.left, window.innerWidth-m.offsetWidth-8))+'px';
   m.style.top=Math.round(r.bottom+6)+'px';
