@@ -859,7 +859,11 @@ function enableDragSort(container, selector, axis, onDone, endBeforeEl) {
 enableDragSort($('sb-list'), '.sb-item', 'y', function () {
   var names = Array.from($('sb-list').querySelectorAll('.sb-item')).map(function (x) { return x.getAttribute('data-g'); });
   var o = readOrder(); o.g = names; writeOrder(o);
-  applyUserOrder(GROUPS); renderSidebar();
+  // GROUPS 和 curProject.groups 是两套对象：只排序 GROUPS 时，
+  // 侧栏重绘读 curProject.groups 会马上弹回原顺序。
+  applyUserOrder(GROUPS);
+  if (curProject) applyUserOrder(curProject.groups);
+  renderSidebar();
   toast('顺序已保存（只影响你自己的视图）');
 });
 
@@ -868,7 +872,9 @@ enableDragSort($('sheet-bar'), '.sheet-tab[data-id]', 'x', function () {
   var g = curGroup(); if (!g) return;
   var tids = Array.from($('sheet-bar').querySelectorAll('.sheet-tab[data-id]')).map(function (x) { return +x.getAttribute('data-id'); });
   var o = readOrder(); o.s = o.s || {}; o.s[g.name] = tids; writeOrder(o);
-  applyUserOrder(GROUPS); renderSheetBar();
+  applyUserOrder(GROUPS);
+  if (curProject) applyUserOrder(curProject.groups);
+  renderSheetBar();
   toast('顺序已保存（只影响你自己的视图）');
 }, function () { return $('sheet-add'); });
 
