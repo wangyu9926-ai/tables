@@ -1130,6 +1130,10 @@ def _imp_commit_sync(raw, filename, cfg):
         group = str(cfg.get('group_name') or '').strip()
         if not project or not name:
             raise HTTPException(400, '新建表需要项目名和表名')
+        # 与 /api/tables 的新建约定一致：独立表也要有稳定分组名，
+        # 否则侧栏空分组回退成表名，改 Sheet 名会连带改侧栏。
+        if not group:
+            group = name.split('·', 1)[0].strip() if '·' in name else name
         _check_len(name, 160, '表名')
         _check_len(project, 160, '项目名')
         _check_len(group, 160, '分组名')

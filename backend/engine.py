@@ -244,6 +244,16 @@ def init_schema():
     cur = con.cursor()
     for ddl in SCHEMA:
         cur.execute(ddl)
+    # 历史数据里有些表是 group_name='' 的独立表。前端把空分组回退成表名，
+    # 于是“改 Sheet 名”会连侧栏/表名一起改；这里给它们补上稳定分组名，
+    # 让 Sheet 页签和侧栏表名成为两个可以分别命名的维度。
+    # 名字里已经有「组·Sheet」的按前半段补；纯表名就把表名本身当组名。
+    cur.execute(
+        "UPDATE kb_table SET group_name = CASE "
+        "WHEN name LIKE '%·%' THEN SUBSTRING_INDEX(name, '·', 1) "
+        "ELSE name END "
+        "WHERE (group_name IS NULL OR group_name='')"
+    )
     # 幂等补列：老库 kb_table 没有 project 字段时补上
     cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
                 "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_table' AND COLUMN_NAME='project'")

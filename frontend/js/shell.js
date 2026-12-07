@@ -550,7 +550,7 @@ function tableDisplayName(t) {
   if (!t) return '';
   var name = String(t.name || '');
   var group = String(t.group_name || '');
-  if (!group) return name;
+  if (!group || name === group) return name;
   var short = name.indexOf(group + '·') === 0 ? name.slice(group.length + 1) : name;
   return group + ' · ' + short;
 }

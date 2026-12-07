@@ -19,10 +19,16 @@ def create_table(req: TableReq):
     name = (req.name or '').strip()
     if not name:
         raise HTTPException(400, '表名不能为空')
+    # 未显式给分组时，把独立表归一成一个只含自己的分组：
+    # 侧栏显示稳定的组名，顶部 Sheet 页签改名不会再把表名一起改掉。
+    group_name = (req.group_name or '').strip()
+    if not group_name:
+        group_name = name.split('·', 1)[0].strip() if '·' in name else name
     _check_len(name, 160, '表名')
     _check_len(req.note, 500, '表备注')
     _check_len(req.project, 160, '项目名')
     _check_len(req.group_name, 80, '分组名')
+    _check_len(group_name, 80, '分组名')
     _check_len(req.icon, 16, '图标')
     if req.project and not _project_exists(req.project):
         raise HTTPException(404, '项目不存在')
@@ -71,7 +77,7 @@ def create_table(req: TableReq):
     mx = q("SELECT COALESCE(MAX(sort),0) m FROM kb_table", one=True)['m']
     try:
         tid = ex("INSERT INTO kb_table(name,note,project,group_name,icon,sort) VALUES(%s,%s,%s,%s,%s,%s)",
-                 (name, req.note or '', req.project or '', req.group_name or '', req.icon or '📄', mx + 1))
+                 (name, req.note or '', req.project or '', group_name, req.icon or '📄', mx + 1))
     except pymysql.err.IntegrityError:
         raise HTTPException(409, f'表「{name}」已存在')
     audit(tid, None, 'create_table', {'name': name})

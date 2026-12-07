@@ -139,9 +139,12 @@ def create_replica(tid: int, req: ReplicaReq):
         raise HTTPException(400, '主表没有可同步的字段（公式列/图片列不能复制）')
 
     mx = q("SELECT COALESCE(MAX(sort),0) m FROM kb_table", one=True)['m']
+    group_name = clicked.get('group_name') or ''
+    if not group_name:
+        group_name = name.split('·', 1)[0].strip() if '·' in name else name
     try:
         new_id = ex("INSERT INTO kb_table(name,note,project,group_name,icon,sort) VALUES(%s,%s,%s,%s,%s,%s)",
-                    (name, (clicked.get('note') or '')[:500], project, clicked.get('group_name') or '',
+                    (name, (clicked.get('note') or '')[:500], project, group_name,
                      clicked.get('icon') or '📄', int(mx) + 1))
     except pymysql.err.IntegrityError:
         raise HTTPException(409, '表「%s」已存在，换个名字' % name)
