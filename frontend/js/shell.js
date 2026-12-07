@@ -356,7 +356,9 @@ function enterProject(name) {
   curProject = p;
   var g = p.groups.find(function (x) { return x.sheets && x.sheets.length; });
   if (g) { openSheet(g.sheets[0].id); return; }
-  if (!ME) { openLogin(); return; }     // 游客只能看项目列表，进表需登录
+  // 8617（run.py / KB_ALLOW_NOAUTH）没有 /__auth/me，AUTH_ON=false；
+  // 这种本地调试模式允许进入空项目。8614 带登录网关仍然是 AUTH_ON=true。
+  if (!ME && AUTH_ON) { openLogin(); return; }
   openProject(name);
 }
 function openDingTalkSource() {

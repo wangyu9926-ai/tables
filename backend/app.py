@@ -83,6 +83,22 @@ app.include_router(_mod_dashboards.router)
 
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
+
+@app.get("/__auth/me")
+def local_noauth_me():
+    """Local run.py debug only: make the SPA believe it is logged in as admin.
+    The real 8614 auth gate intercepts /__auth/me before this app sees it."""
+    if os.environ.get("KB_ALLOW_NOAUTH") != "1":
+        raise HTTPException(404, "Not Found")
+    return {"user": {
+        "uid": 0,
+        "user_id": 0,
+        "username": "local",
+        "name": "本地调试",
+        "role": "admin",
+        "can_users": True,
+    }}
+
 @app.get("/")
 def index(request: Request):
     c = _index_asset()
