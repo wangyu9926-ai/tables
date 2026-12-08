@@ -73,7 +73,8 @@ def api_insert(request: Request, tid: int, req: ApiInsertReq, x_kb_token: str = 
             return _json_response(out)
     mx = q("SELECT COALESCE(MAX(sort),0) m FROM kb_row WHERE table_id=%s",
            (tid,), one=True)['m']
-    actor = ('api:' + (key['note'] or ('key#' + str(key['id']))))[:64]
+    key_owner = str(key.get('owner') or '').strip()
+    actor = ('api:' + (key_owner or key['note'] or ('key#' + str(key['id']))))[:64]
     first_id = None
     for start in range(0, len(clean_rows), 500):
         chunk = clean_rows[start:start + 500]
@@ -86,7 +87,7 @@ def api_insert(request: Request, tid: int, req: ApiInsertReq, x_kb_token: str = 
         if first_id is None:
             first_id = rid
     ids = list(range(int(first_id), int(first_id) + len(clean_rows)))
-    detail = {'count': len(clean_rows), 'key': key['key_prefix']}
+    detail = {'count': len(clean_rows), 'key': key['key_prefix'], 'owner': key_owner}
     if len(clean_rows) == 1:
         detail['data'] = clean_rows[0]
     audit(tid, None, 'api_insert', detail, actor)
@@ -96,7 +97,7 @@ def api_insert(request: Request, tid: int, req: ApiInsertReq, x_kb_token: str = 
         kb_sync.source_ids(tid, ids)
     except Exception as e:
         print(f'[sync] api_insert hook failed: {e!r}', flush=True)
-    result = {'ok': True, 'inserted': len(clean_rows), 'ids': ids}
+    result = {'ok': True, 'inserted': len(clean_rows), 'ids': ids, 'owner': key_owner}
     if idem:
         try:
             ex("UPDATE kb_idem SET result=%s WHERE table_id=%s AND idem_key=%s",

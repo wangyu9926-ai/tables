@@ -41,13 +41,15 @@ function openApiKeys() {
 
   modal('写入密钥 · ' + shortName,
     '<div class="ak-list" id="ak-list"><div class="ak-empty">加载中…</div></div>'
-    + '<div class="ak-new"><input id="ak-note" maxlength="120" placeholder="备注（如：影刀到货机器人）">'
+    + '<div class="ak-new"><input id="ak-owner" maxlength="64" placeholder="使用人 / Agent（如：claude、影刀）">'
+    + '<input id="ak-note" maxlength="120" placeholder="备注（如：影刀到货机器人）">'
     + '<button class="btn btn-primary" id="ak-gen">生成密钥</button></div>'
     + '<div id="ak-secret"></div>',
     '<button class="btn" id="ak-close">关闭</button>',
     function () {
       $('ak-close').onclick = closeModal;
       $('ak-gen').onclick = gen;
+      $('ak-owner').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); gen(); } };
       $('ak-note').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); gen(); } };
       load();
 
@@ -66,6 +68,7 @@ function openApiKeys() {
         box.innerHTML = rows.map(function (k) {
           return '<div class="ak-item">'
             + '<code class="ak-prefix">' + esc(k.key_prefix) + '…</code>'
+            + '<span class="ak-owner">' + esc(k.owner || k.created_by || '未指定') + '</span>'
             + '<span class="ak-note">' + esc(k.note || '未备注') + '</span>'
             + '<span class="ak-meta">' + esc(k.created_by || '') + ' · ' + esc(k.created_at || '') + '</span>'
             + (k.revoked ? '<span class="ak-revoked">已作废</span>'
@@ -88,7 +91,9 @@ function openApiKeys() {
         var btn = $('ak-gen');
         btn.disabled = true;
         try {
-          var res = await api('/api/tables/' + tid + '/apikeys', 'POST', { note: $('ak-note').value.trim() });
+          var res = await api('/api/tables/' + tid + '/apikeys', 'POST',
+            { owner: $('ak-owner').value.trim(), note: $('ak-note').value.trim() });
+          $('ak-owner').value = '';
           $('ak-note').value = '';
           showSecret(res.key);
           load();

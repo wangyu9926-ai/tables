@@ -735,7 +735,7 @@ def _key_auth(tid: int, token: str) -> dict:
     token = (token or '').strip()
     if not token:
         raise HTTPException(401, '缺少 X-KB-Token 请求头')
-    row = q("SELECT id, table_id, key_prefix, note, revoked FROM kb_apikey "
+    row = q("SELECT id, table_id, key_prefix, note, owner, revoked FROM kb_apikey "
             "WHERE key_hash=%s", (_key_hash(token),), one=True)
     if not row or row['revoked']:
         raise HTTPException(401, '密钥无效或已作废')

@@ -7,12 +7,13 @@ router = APIRouter()
 
 class ApiKeyReq(BaseModel):
     note: str = ''
+    owner: str = ''
 
 @router.get("/api/tables/{tid}/apikeys")
 def apikey_list(tid: int):
     _need_admin()
     _need(tid)
-    rows = q("SELECT id,key_prefix,note,created_by,revoked,"
+    rows = q("SELECT id,key_prefix,note,owner,created_by,revoked,"
              "DATE_FORMAT(created_at,'%%Y-%%m-%%d %%H:%%i') AS created_at "
              "FROM kb_apikey WHERE table_id=%s ORDER BY id DESC", (tid,))
     return {'rows': rows}
@@ -23,13 +24,14 @@ def apikey_create(tid: int, req: ApiKeyReq):
     _need_admin()
     _need(tid)
     note = (req.note or '').strip()[:120]
-    plain = _KEY_PREFIX + secrets.token_hex(20)
     actor = (AUTH_USER.get() or {}).get('username') or 'admin'
-    kid = ex("INSERT INTO kb_apikey(table_id,key_hash,key_prefix,note,created_by) "
-             "VALUES(%s,%s,%s,%s,%s)",
-             (tid, _key_hash(plain), plain[:12], note, actor))
-    audit(tid, None, 'apikey_create', {'id': kid, 'note': note}, actor)
-    return {'ok': True, 'id': kid, 'key': plain}
+    owner = (req.owner or '').strip()[:64] or actor
+    plain = _KEY_PREFIX + secrets.token_hex(20)
+    kid = ex("INSERT INTO kb_apikey(table_id,key_hash,key_prefix,note,owner,created_by) "
+             "VALUES(%s,%s,%s,%s,%s,%s)",
+             (tid, _key_hash(plain), plain[:12], note, owner, actor))
+    audit(tid, None, 'apikey_create', {'id': kid, 'note': note, 'owner': owner}, actor)
+    return {'ok': True, 'id': kid, 'key': plain, 'owner': owner}
 
 @router.delete("/api/tables/{tid}/apikeys/{kid}")
 def apikey_revoke(tid: int, kid: int):

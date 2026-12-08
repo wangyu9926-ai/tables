@@ -176,6 +176,7 @@ SCHEMA = [
       key_hash CHAR(64) NOT NULL COMMENT 'sha256(明文 key)，明文只在生成时显示一次',
       key_prefix CHAR(12) NOT NULL DEFAULT '' COMMENT '明文前缀，列表展示用',
       note VARCHAR(120) NOT NULL DEFAULT '' COMMENT '用途备注，如：影刀到货机器人',
+      owner VARCHAR(64) NOT NULL DEFAULT '' COMMENT '使用人 / Agent 名称，写入审计归属',
       created_by VARCHAR(64) NOT NULL DEFAULT '',
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       revoked TINYINT NOT NULL DEFAULT 0,
@@ -236,7 +237,7 @@ SCHEMA = [
 ]
 
 # 结构版本号：改了 SCHEMA 就加一档，升级时能一眼看出库是新是旧
-SCHEMA_VERSION = '2026.12.01-1'
+SCHEMA_VERSION = '2026.12.08-1'
 
 
 def init_schema():
@@ -306,6 +307,11 @@ def init_schema():
     if not cur.fetchone()['n']:
         cur.execute("ALTER TABLE kb_user ADD COLUMN token_ver INT UNSIGNED NOT NULL DEFAULT 0 "
                     "COMMENT '登录凭证版本：改密/重置时加一，旧凭证立即失效' AFTER can_users")
+    cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_apikey' AND COLUMN_NAME='owner'")
+    if not cur.fetchone()['n']:
+        cur.execute("ALTER TABLE kb_apikey ADD COLUMN owner VARCHAR(64) NOT NULL DEFAULT '' "
+                    "COMMENT '使用人 / Agent 名称，写入审计归属' AFTER note")
     # 图片回收站：软删标记 + 删除时间
     cur.execute("SELECT COUNT(*) AS n FROM information_schema.COLUMNS "
                 "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='kb_image' AND COLUMN_NAME='deleted'")
