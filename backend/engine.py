@@ -14,6 +14,7 @@ formula 列：expr 用 {列名} 引用同行字段，后端 AST 白名单求值�
 import ast
 import atexit
 import base64
+import contextvars
 import hashlib
 import json
 import math
@@ -400,6 +401,10 @@ _AUDIT_Q = queue.Queue()
 _AUDIT_LOCK = threading.Lock()
 _AUDIT_STARTED = False
 
+# 审计 actor 的“当前请求”默认值：MCP 等非网关入口（没有登录 Cookie 的脚本调用）
+# 在执行业务函数前设置它，audit() 未显式传 actor 时就会记到调用方名下。
+AUDIT_ACTOR = contextvars.ContextVar('kb_audit_actor', default='')
+
 
 def _audit_worker():
     """审计落库走后台批量写：单元格保存不再等一次远程 INSERT+COMMIT。"""
@@ -459,6 +464,9 @@ def flush_audit(timeout=3.0):
 
 def audit(tid, rid, action, detail=None, actor=''):
     try:
+        if not actor:
+            # MCP / 密钥写入等没有登录会话的入口：用请求上下文里的调用方名称
+            actor = AUDIT_ACTOR.get() or ''
         _ensure_audit_worker()
         _AUDIT_Q.put((tid, rid, action, actor, jdump(detail)))
     except Exception as e:

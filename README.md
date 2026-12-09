@@ -160,6 +160,8 @@ export MUMA_DB_NAME=kb_tables
 - 预览、列映射、类型推断、追加 / 覆盖 / 新建表
 - 免登录写入接口 `POST /api/in/{表ID}`，使用表级 `X-KB-Token`
 - 表页生成写入密钥；明文只在生成时显示一次
+- **MCP 端点 `POST /api/mcp`**：给 Hermes / MCP 客户端用的 JSON-RPC 接口，
+  覆盖表/视图/字段/行的查询与 CRUD，详见 [`docs/MCP-接口契约.md`](docs/MCP-接口契约.md)
 
 ### 权限
 
@@ -226,7 +228,8 @@ CSV/XLSX 都会对以 `= + - @` 开头的文本做公式注入防护。
 
 - 未登录访问 `/` 只返回登录页
 - `/api/*` 默认 401
-- 唯一例外：`POST /api/in/{表ID}` 使用表级写入密钥
+- 例外：`POST /api/in/{表ID}` 使用表级写入密钥；
+  `POST /api/mcp` 带 `X-KB-Token` 时也由接口自己校验表级密钥（无密钥仍需登录）
 - 登录 Cookie：`HttpOnly + SameSite=Lax`，HTTPS 下自动 `Secure`
 - 密码使用 scrypt；修改密码后旧登录凭证立即失效
 - 登录失败有限流；跨站写请求会被拒绝
@@ -475,6 +478,16 @@ python prelaunch_test.py --cleanup
 
 回归覆盖登录/入口、数据 CRUD、乐观锁、筛选、导出、导入、图片、变动历史、权限、写入密钥、汇总同步、SSE、CSP 和畸形输入等。
 
+### MCP 单元测试（不需要数据库）
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests/test_mcp.py -q
+```
+
+覆盖 MCP 协议握手、表/字段/行/视图 CRUD、API key 与用户权限拒绝、写操作审计、
+非法参数和内部错误脱敏。
+
 ### 前端探针
 
 仓库内的 Node 探针（如 `tools/ui_smoke_8614.py`、各测试探针）需要本机有 Node 或对应浏览器环境；没有时会跳过或提示。
@@ -514,6 +527,7 @@ python prelaunch_test.py --cleanup
 
 ## 相关文档
 
+- MCP 接口契约（Hermes 连接器）：`docs/MCP-接口契约.md`
 - 使用指南与技术栈：`docs/使用指南与技术栈.html`
 - 登录 403 排查：`docs/修复-登录被拒403.html`
 - 变更记录：`CHANGELOG.md`
