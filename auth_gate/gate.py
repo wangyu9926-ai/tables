@@ -1148,6 +1148,10 @@ async def _gate_middleware(request, call_next):
             return _resp_json({'ok': False, 'db': False}, 503)
     # 这两项必须放在最前面：/login 和 /__auth/* 也要过（建账号、改授权恰恰是最该防跨站的操作）
     api_in = method == 'POST' and re.fullmatch(r'/api/in/\d+', path)
+    # MCP 允许用表级密钥（X-KB-Token）免登录调用：和 /api/in 一样由接口自己校验密钥与表范围。
+    # 没有带密钥的 MCP 请求仍走正常登录校验，不会是免登录入口。
+    mcp_key_auth = (method == 'POST' and path == '/api/mcp'
+                    and bool((request.headers.get('x-kb-token') or '').strip()))
     if method not in ('GET', 'HEAD', 'OPTIONS'):
         # 请求体上限：没有的话，任何登录用户发一个超大文件就能把内存吃光
         cl = request.headers.get('content-length') or ''
@@ -1166,6 +1170,9 @@ async def _gate_middleware(request, call_next):
     if api_in:
         return await call_next(request)
     payload, user = await run_in_threadpool(_current_user, request)
+    if user is None and mcp_key_auth:
+        # 只带表级密钥的脚本：交给 /api/mcp 校验（无效密钥会得到 401，且只能访问密钥所属表）
+        return await call_next(request)
     if user is None:
         if path == '/favicon.ico':
             return Response(status_code=204)

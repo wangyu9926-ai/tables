@@ -2,6 +2,28 @@
 
 按日期倒序，只记功能和结构变化；更早的逐条历史看 `git log`。
 
+## 2026-12-09 · 新增 MCP 端点（Hermes / MCP 客户端）
+
+### 新增
+
+- `POST /api/mcp`：JSON-RPC 2.0 / MCP Streamable HTTP（无状态、JSON 响应）。
+  工具覆盖表/视图/字段的 list/get、表与字段的 create/update、行的
+  list/query/create/update/delete。
+- 鉴权复用登录会话（Cookie / Bearer）与表级 `X-KB-Token`；API key 只能读写其所属单表，
+  不能改表/字段结构。权限继续走 `kb_perm`（admin / editor / viewer）。
+- 写操作双层审计：原有 `create_row` / `update_row` 等领域审计 + `mcp_*` 网关审计；
+  actor 记为登录账号、`api:<owner>` 或 `local-mcp`。
+- 统一结构化错误（`INVALID_ARGUMENT` / `FORBIDDEN` / `NOT_FOUND` / `CONFLICT` / `INTERNAL`），
+  响应不泄露堆栈、SQL、密钥。
+- 契约文档 `docs/MCP-接口契约.md`；单元测试 `tests/test_mcp.py`（不需要数据库）。
+
+### 变更
+
+- `engine.audit()` 支持从请求上下文读取 actor（`AUDIT_ACTOR`），让没有登录 Session
+  的 MCP / 密钥写入也能正确归属。
+- `POST /api/mcp` 带 `X-KB-Token` 时，登录网关放行给接口自己校验（无密钥仍需登录）。
+- 应用缓存中间件跳过 MCP 纯读调用的全库缓存失效。
+
 ## 2026-11-29 · 修真凶（二）：切页签/加行把共享筛选冲掉
 
 ### 修复

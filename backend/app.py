@@ -39,8 +39,11 @@ async def _validation_error(request, exc):
 async def _meta_cache_guard(request, call_next):
     resp = await call_next(request)
     if request.method != 'GET' and resp.status_code < 400:
-        _invalidate_after(request.method, request.url.path,
-                          getattr(request.state, 'kb_inserted', 0))
+        # MCP 的纯读调用也是 POST：不能让一次 tools/list 把全库缓存清空。
+        # 写调用照旧走 _invalidate_after 的全量失效（正确优先，MCP 写入频率低）。
+        if not getattr(request.state, 'kb_mcp_readonly', False):
+            _invalidate_after(request.method, request.url.path,
+                              getattr(request.state, 'kb_inserted', 0))
     return resp
 
 # ---------------- 各功能模块（顺序 = 拆分前的路由注册顺序） ----------------
@@ -68,6 +71,8 @@ from backend.modules import images as _mod_images          # noqa: E402
 app.include_router(_mod_images.router)
 from backend.modules import apikeys as _mod_apikeys          # noqa: E402
 app.include_router(_mod_apikeys.router)
+from backend.modules import mcp as _mod_mcp          # noqa: E402
+app.include_router(_mod_mcp.router)
 from backend.modules import ingest as _mod_ingest          # noqa: E402
 app.include_router(_mod_ingest.router)
 from backend.modules import imports as _mod_imports          # noqa: E402
