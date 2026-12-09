@@ -361,6 +361,28 @@ mcp_servers:
 }
 ```
 
+### 8.1 本机 / 内网 Hermes 连接器（管理员显式放行）
+
+Hermes 连接器默认只允许公网 `http(s)`。连接本机 8614（自签 HTTPS）时，管理员必须
+在创建连接器时显式打开内网开关，并选择 TLS 策略；普通连接器仍保持默认拒绝。
+
+```json
+{
+  "base_url": "https://127.0.0.1:8614/api/mcp",
+  "auth_header_name": "X-KB-Token",
+  "auth_scheme": "",
+  "allow_private": true,
+  "tls_verify": true,
+  "tls_ca_cert": "D:\\2611项目\\多维表格\\auth_gate\\certs\\server.crt"
+}
+```
+
+- 密钥用表级 API key，由 Hermes 以 Fernet 密文保存，接口只返回“已配置”。
+- `allow_private: true` 只放行 loopback / RFC1918；`169.254.169.254`、
+  `metadata.google.internal`、`0.0.0.0` 等仍然拒绝。
+- `tls_verify: false` 也可以连接自签证书，但必须同时 `allow_private: true`；
+  更推荐用 `tls_ca_cert` 固定证书，不关闭校验。
+
 本机验证（不需要数据库以外的外部服务；需要应用已启动）：
 
 ```bash

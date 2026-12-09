@@ -389,6 +389,31 @@ python tools/backup_db.py --out D:/backups
 python tools/backup_db.py --check backups/xxx.sql.gz
 ```
 
+### 本地只读副本（8614 数据 → SQLite）
+
+`tools/sync_local_copy.py` 从 8614 使用的 MySQL 源库**只读**拉取业务数据，写入本地
+SQLite，适合本机查询、验收和灾备演练。默认复制项目/表/字段/行/视图/设置/汇总规则/
+看板/批注，不复制账号、权限、密钥、审计和图片二进制。
+
+```bash
+# 手动一次；默认写 backups/kb-local-copy.sqlite3
+python tools/sync_local_copy.py
+
+# 指定副本位置；只同步部分表
+python tools/sync_local_copy.py --dest D:/backups/kb-local.sqlite3 \
+  --tables kb_project,kb_table,kb_column,kb_row
+
+# 只统计源表行数，不写本地
+python tools/sync_local_copy.py --dry-run
+
+# 常驻：每 300 秒拉一次
+python tools/sync_local_copy.py --interval 300
+```
+
+重复执行按主键 + 行内容 sha256 幂等：没变化跳过，变化更新，新行插入。
+`--prune` 会删除源库已不存在的本地行，默认关闭。源库连接失败退出码 2；
+单表失败只回滚该表并继续其它表，最终退出码 1。
+
 ### 恢复
 
 先停服务，并再备份当前库：
